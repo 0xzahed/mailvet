@@ -1,7 +1,19 @@
 node_modules/
 dist/
+coverage/
 *.tgz
 *.log
 .DS_Store
-coverage/
 .env
+.env.local
+
+# Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+web/tsconfig.tsbuildinfo
+
+# Go
+server/bin/
+server/verimail-api

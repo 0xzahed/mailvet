@@ -76,6 +76,32 @@ npm run build
 npm run update:disposable
 ```
 
+## Repository layout
+
+The npm package is the reference implementation. The same engine is also
+reimplemented in Go, with a Next.js interface on top — same verdicts, same
+reason codes, no SMTP anywhere.
+
+```
+src/                  the npm package (library, CLI, MCP server)
+test/                 vitest suite, DNS faked
+server/               Go API — standard library only
+  internal/verify/    engine: syntax, punycode, MX, disposable, role, typo
+  internal/api/       HTTP routes, CSV, rate limit
+web/                  Next.js 16.5 App Router UI, proxies to the Go API
+```
+
+```bash
+# API
+cd server && go test ./... && go run ./cmd/server     # :8080
+
+# UI
+cd web && npm install && npm run dev                  # :3000
+```
+
+The Go service reads the same CC0 disposable list; a Go test fails if the two
+copies drift. Neither service opens port 25.
+
 ## Data and licenses
 
 - Disposable domains: [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0 1.0.
