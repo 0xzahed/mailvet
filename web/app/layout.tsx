@@ -11,7 +11,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      {/* Browser extensions (e.g. ColorZilla's cz-shortcut-listen) add
+          attributes to <body> before React hydrates; ignore those here only. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }
