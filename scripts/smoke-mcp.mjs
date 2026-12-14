@@ -14,7 +14,7 @@ const transport = new StdioClientTransport({
   env: { ...process.env, NODE_ENV: 'production' },
 });
 
-const client = new Client({ name: 'verimail-smoke', version: '0.0.0' });
+const client = new Client({ name: 'mailvet-smoke', version: '0.0.0' });
 await client.connect(transport);
 
 const { tools } = await client.listTools();

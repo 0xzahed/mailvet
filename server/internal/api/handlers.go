@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"verimail/server/internal/verify"
+	"mailvet/server/internal/verify"
 )
 
 func (s *server) handleNotFound(w http.ResponseWriter, r *http.Request) {

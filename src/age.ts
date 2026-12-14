@@ -46,7 +46,7 @@ export function createRdapLookup(timeoutMs: number): RegistrationLookup {
           // rdap.org's CDN refuses Node's default client identity (HTTP 403).
           headers: {
             accept: 'application/rdap+json, application/json',
-            'user-agent': `verimail/${packageVersion()}`,
+            'user-agent': `mailvet/${packageVersion()}`,
           },
           redirect: 'follow',
           signal: AbortSignal.timeout(timeoutMs),

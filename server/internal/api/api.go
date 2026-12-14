@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"verimail/server/internal/verify"
+	"mailvet/server/internal/verify"
 )
 
 // Config controls the HTTP layer.
@@ -47,7 +47,7 @@ func ConfigFromEnv() Config {
 		probe = verify.HealthProbeDomain
 	}
 	return Config{
-		Version:       envString("VERIMAIL_VERSION", "0.1.0"),
+		Version:       envString("MAILVET_VERSION", "0.1.0"),
 		Timeout:       time.Duration(envInt("DNS_TIMEOUT_MS", 5000)) * time.Millisecond,
 		MaxEmails:     envInt("MAX_EMAILS", 100),
 		MaxCSVRows:    envInt("MAX_CSV_ROWS", 500),

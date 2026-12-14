@@ -1,5 +1,5 @@
 {
-  "name": "verimail",
+  "name": "mailvet",
   "version": "0.1.0",
   "description": "Verify email addresses without sending mail or touching SMTP port 25. Library, CLI and MCP server.",
   "keywords": [
@@ -13,6 +13,14 @@
   ],
   "license": "MIT",
   "author": "Abu Zahed",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xzahed/mailvet.git"
+  },
+  "homepage": "https://github.com/0xzahed/mailvet#readme",
+  "bugs": {
+    "url": "https://github.com/0xzahed/mailvet/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=18.18"
@@ -26,8 +34,8 @@
     }
   },
   "bin": {
-    "verimail": "./dist/cli.js",
-    "verimail-mcp": "./dist/mcp.js"
+    "mailvet": "./dist/cli.js",
+    "mailvet-mcp": "./dist/mcp.js"
   },
   "files": [
     "dist",

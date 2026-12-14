@@ -3,10 +3,10 @@ import { countStatuses, verifyEmails } from './verify.js';
 
 /** Columns appended by `verifyCsv`. */
 export const CSV_RESULT_COLUMNS = [
-  'verimail_status',
-  'verimail_reasons',
-  'verimail_normalized',
-  'verimail_suggestion',
+  'mailvet_status',
+  'mailvet_reasons',
+  'mailvet_normalized',
+  'mailvet_suggestion',
 ] as const;
 
 const EMAIL_LIKE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

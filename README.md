@@ -1,4 +1,4 @@
-# verimail
+# mailvet
 
 Lightweight email verification for Node.js, without SMTP. Works anywhere, including cloud hosts that block port 25. Ships with an MCP server so AI assistants can use it too.
 
@@ -23,13 +23,13 @@ Lightweight email verification for Node.js, without SMTP. Works anywhere, includ
 ## Install
 
 ```bash
-npm install verimail
+npm install mailvet
 ```
 
 ## Use
 
 ```ts
-import { verifyEmail, verifyEmails } from 'verimail';
+import { verifyEmail, verifyEmails } from 'mailvet';
 
 const r = await verifyEmail('sales@mailinator.com');
 // { status: 'risky', reasons: ['disposable'], checks: {...} }
@@ -60,18 +60,18 @@ second-guessed, and nothing is suggested when DNS failed.
 ## CLI
 
 ```bash
-npx verimail abu@example.com info@example.com
-npx verimail --no-dns abu@example.com
-npx verimail --domain-age abu@example.com
+npx mailvet abu@example.com info@example.com
+npx mailvet --no-dns abu@example.com
+npx mailvet --domain-age abu@example.com
 ```
 
 Exit code is `2` when any address is invalid.
 
 ```bash
-npx verimail --csv leads.csv --out checked.csv
+npx mailvet --csv leads.csv --out checked.csv
 ```
 
-The email column is detected automatically and `verimail_status`, `verimail_reasons`, `verimail_normalized`, `verimail_suggestion` are appended.
+The email column is detected automatically and `mailvet_status`, `mailvet_reasons`, `mailvet_normalized`, `mailvet_suggestion` are appended.
 
 ## MCP server
 
@@ -80,7 +80,7 @@ Add to your MCP client config (Claude Desktop, Claude Code, Cursor):
 ```json
 {
   "mcpServers": {
-    "verimail": { "command": "npx", "args": ["-y", "-p", "verimail", "verimail-mcp"] }
+    "mailvet": { "command": "npx", "args": ["-y", "-p", "mailvet", "mailvet-mcp"] }
   }
 }
 ```

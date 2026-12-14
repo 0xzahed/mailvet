@@ -37,7 +37,7 @@ const (
 	SyntaxInvalid        SyntaxError = "invalid_syntax"
 )
 
-// SyntaxResult mirrors verimail's SyntaxResult JSON.
+// SyntaxResult mirrors mailvet's SyntaxResult JSON.
 type SyntaxResult struct {
 	Valid      bool    `json:"valid"`
 	Normalized *string `json:"normalized"`

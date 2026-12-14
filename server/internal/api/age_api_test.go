@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"verimail/server/internal/verify"
+	"mailvet/server/internal/verify"
 )
 
 func ageHandler(t *testing.T, defaultOn bool, calls *int) http.Handler {

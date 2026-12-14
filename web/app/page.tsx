@@ -222,7 +222,7 @@ export default function Page() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = fileName.length > 0 ? fileName.replace(/\.csv$/i, '') + '-verimail.csv' : 'verimail.csv';
+    link.download = fileName.length > 0 ? fileName.replace(/\.csv$/i, '') + '-mailvet.csv' : 'mailvet.csv';
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -231,7 +231,7 @@ export default function Page() {
     <div className="shell">
       <header className="top">
         <div className="brand">
-          <h1>verimail</h1>
+          <h1>mailvet</h1>
           <span>v0.1.0</span>
         </div>
         <div className="pills">

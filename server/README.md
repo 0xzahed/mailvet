@@ -1,4 +1,4 @@
-# verimail API (Go)
+# mailvet API (Go)
 
 HTTP wrapper around the same verification model as the npm package. Standard
 library only — no third-party modules, no SMTP client, no database.
@@ -18,8 +18,8 @@ go run ./cmd/server        # listens on :8080
 Production build:
 
 ```bash
-go build -o bin/verimail-api ./cmd/server
-PORT=8080 ./bin/verimail-api
+go build -o bin/mailvet-api ./cmd/server
+PORT=8080 ./bin/mailvet-api
 ```
 
 ## Environment
@@ -27,7 +27,7 @@ PORT=8080 ./bin/verimail-api
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8080` | listen port |
-| `VERIMAIL_VERSION` | `0.1.0` | reported by `/api/health` |
+| `MAILVET_VERSION` | `0.1.0` | reported by `/api/health` |
 | `DNS_TIMEOUT_MS` | `5000` | per-query timeout, retried once |
 | `MAX_EMAILS` | `100` | addresses per `/api/verify` call |
 | `MAX_CSV_ROWS` | `500` | data rows per CSV upload |
@@ -67,8 +67,8 @@ curl -s localhost:8080/api/verify \
 `POST /api/verify/csv` — either `content-type: text/csv` with the raw file, or
 JSON `{"csv": "...", "checkDns": true, "checkDomainAge": false, "column": "email"}`
 (unknown fields are rejected). Returns the same
-file with `verimail_status`, `verimail_reasons`, `verimail_normalized`,
-`verimail_suggestion` appended.
+file with `mailvet_status`, `mailvet_reasons`, `mailvet_normalized`,
+`mailvet_suggestion` appended.
 
 ## Behaviour that matters
 

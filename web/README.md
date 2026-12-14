@@ -1,6 +1,6 @@
-# verimail web
+# mailvet web
 
-A small Next.js 16.5 interface for the verimail API: paste addresses or drop a
+A small Next.js 16.5 interface for the mailvet API: paste addresses or drop a
 CSV, get the four-step verdict with reasons, mail host and typo suggestions.
 
 The browser never talks to the Go service directly — route handlers under

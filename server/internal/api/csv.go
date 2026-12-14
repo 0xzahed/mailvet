@@ -8,15 +8,15 @@ import (
 	"strings"
 	"time"
 
-	"verimail/server/internal/verify"
+	"mailvet/server/internal/verify"
 )
 
 // CSVResultColumns are appended to the uploaded file, matching the npm CLI.
 var CSVResultColumns = []string{
-	"verimail_status",
-	"verimail_reasons",
-	"verimail_normalized",
-	"verimail_suggestion",
+	"mailvet_status",
+	"mailvet_reasons",
+	"mailvet_normalized",
+	"mailvet_suggestion",
 }
 
 type csvResponse struct {

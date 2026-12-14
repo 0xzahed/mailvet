@@ -1,5 +1,5 @@
 /**
- * verimail MCP server (stdio).
+ * mailvet MCP server (stdio).
  *
  * Both tools are read-only: no mail is sent, no state is written. Only the
  * domain part ever reaches DNS.
@@ -43,9 +43,9 @@ function failure(message: string): {
   return { content: [{ type: 'text', text: message }], isError: true };
 }
 
-export function createVerimailServer(): McpServer {
+export function createMailvetServer(): McpServer {
   const server = new McpServer(
-    { name: 'verimail', version: packageVersion() },
+    { name: 'mailvet', version: packageVersion() },
     {
       instructions:
         'Check whether an email address is safe to send to. ' +
@@ -86,7 +86,7 @@ export function createVerimailServer(): McpServer {
       title: 'Verify a batch of email addresses',
       description:
         `Check 1-${MAX_BATCH} addresses in one call, or pass CSV text and get it back with ` +
-        'verimail_status / verimail_reasons / verimail_normalized / verimail_suggestion ' +
+        'mailvet_status / mailvet_reasons / mailvet_normalized / mailvet_suggestion ' +
         `columns appended. Returns every result plus a per-status summary. ${ACCURACY_NOTE}`,
       inputSchema: {
         emails: z

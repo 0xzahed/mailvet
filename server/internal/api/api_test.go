@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"verimail/server/internal/verify"
+	"mailvet/server/internal/verify"
 )
 
 type stubZone struct {
@@ -231,7 +231,7 @@ func TestVerifyCSVAsText(t *testing.T) {
 		t.Fatalf("rows = %d", body.Rows)
 	}
 	lines := strings.Split(strings.TrimSpace(body.CSV), "\n")
-	if lines[0] != "name,email,verimail_status,verimail_reasons,verimail_normalized,verimail_suggestion" {
+	if lines[0] != "name,email,mailvet_status,mailvet_reasons,mailvet_normalized,mailvet_suggestion" {
 		t.Fatalf("header = %q", lines[0])
 	}
 	if !strings.Contains(lines[1], "likely_valid") {

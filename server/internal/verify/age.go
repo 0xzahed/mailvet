@@ -68,7 +68,7 @@ func NewRDAPLookup(timeout time.Duration) RegistrationLookup {
 			}
 			request.Header.Set("Accept", "application/rdap+json, application/json")
 			// rdap.org's CDN refuses some default client identities (HTTP 403).
-			request.Header.Set("User-Agent", "verimail")
+			request.Header.Set("User-Agent", "mailvet")
 			response, err := client.Do(request)
 			if err != nil {
 				return time.Time{}, false

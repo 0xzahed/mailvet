@@ -1,4 +1,4 @@
-// Command server runs the verimail HTTP API.
+// Command server runs the mailvet HTTP API.
 //
 // DNS only: no SMTP client, no port 25, no persistence.
 package main
@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"verimail/server/internal/api"
+	"mailvet/server/internal/api"
 )
 
 func main() {
@@ -34,7 +34,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("verimail api on %s — SMTP disabled, DNS only", addr)
+		log.Printf("mailvet api on %s — SMTP disabled, DNS only", addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}
@@ -49,5 +49,5 @@ func main() {
 	if err := server.Shutdown(ctx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
-	log.Print("verimail api stopped")
+	log.Print("mailvet api stopped")
 }

@@ -1,5 +1,5 @@
 /**
- * Public types for verimail.
+ * Public types for mailvet.
  *
  * A result never claims that a mailbox exists. `likely_valid` means every
  * offline/ DNS check passed — it is not proof of deliverability.

@@ -1,4 +1,4 @@
-# verimail — সম্পূর্ণ রিপোর্ট
+# mailvet — সম্পূর্ণ রিপোর্ট
 
 > কী, কীভাবে কাজ করে, কীভাবে বানানো হয়েছে, আর কীভাবে চালাবেন।
 > শেষ আপডেট: 2026-12-14 · সংস্করণ 0.1.0
@@ -25,7 +25,7 @@
 তিনটা অংশ, একই engine-এর দুইটা বাস্তবায়ন:
 
 ```
-verimail/
+mailvet/
 ├── src/  test/  scripts/     → npm package (library + CLI + MCP)   TypeScript
 ├── server/                   → HTTP API                        Go (stdlib only)
 └── web/                      → UI                    Next.js 16.5 App Router
@@ -33,7 +33,7 @@ verimail/
 
 | অংশ | ভাষা | কাজ | টেস্ট |
 |---|---|---|---|
-| `src/` | TypeScript | library, `verimail` CLI, `verimail-mcp` | 121 (vitest) |
+| `src/` | TypeScript | library, `mailvet` CLI, `mailvet-mcp` | 121 (vitest) |
 | `server/` | Go 1.23 | HTTP API, CSV, rate limit | 70 (`go test`) |
 | `web/` | Next 16.5 + React 19 | paste / CSV UI | build + typecheck |
 
@@ -201,7 +201,7 @@ curl -s localhost:8080/api/verify -H 'content-type: application/json' \
 মূল ফাইলের সঙ্গে ৪টা কলাম যোগ হয়:
 
 ```
-name,email,verimail_status,verimail_reasons,verimail_normalized,verimail_suggestion
+name,email,mailvet_status,mailvet_reasons,mailvet_normalized,mailvet_suggestion
 Abu,abu@yahooo.com,invalid,null_mx|possible_typo,abu@yahooo.com,abu@yahoo.com
 Bot,info@acme.io,risky,role_account,info@acme.io,
 ```
@@ -259,23 +259,23 @@ UI-তে লেখা সতর্কতা ইচ্ছাকৃত: `likely_v
 
 ```bash
 # একসাথে দুটোই
-cd ~/verimail/web
+cd ~/mailvet/web
 npm install
 npm run dev:all                     # API :8080 + UI :3000
 
 # অথবা আলাদা:
-cd ~/verimail/server && go run ./cmd/server     # terminal 1
-cd ~/verimail/web && npm run dev                # terminal 2
+cd ~/mailvet/server && go run ./cmd/server     # terminal 1
+cd ~/mailvet/web && npm run dev                # terminal 2
 ```
 
 ### Production
 
 ```bash
-cd ~/verimail/server
-go build -o bin/verimail-api ./cmd/server
-PORT=8080 ./bin/verimail-api
+cd ~/mailvet/server
+go build -o bin/mailvet-api ./cmd/server
+PORT=8080 ./bin/mailvet-api
 
-cd ~/verimail/web
+cd ~/mailvet/web
 npm run build
 npm start
 ```
@@ -283,7 +283,7 @@ npm start
 ### npm package
 
 ```ts
-import { verifyEmail, verifyEmails } from 'verimail';
+import { verifyEmail, verifyEmails } from 'mailvet';
 
 await verifyEmail('sales@mailinator.com');
 // { status: 'risky', reasons: ['disposable'], ... }
@@ -302,16 +302,16 @@ await verifyEmail('a@acme.io', { checkDns: false });
 ### CLI
 
 ```bash
-verimail abu@gmail.com
-verimail --no-dns a@b.co
-verimail --csv leads.csv > checked.csv
-verimail --csv - --out checked.csv
+mailvet abu@gmail.com
+mailvet --no-dns a@b.co
+mailvet --csv leads.csv > checked.csv
+mailvet --csv - --out checked.csv
 ```
 
 ### MCP (Claude / Cursor config)
 
 ```json
-{"mcpServers":{"verimail":{"command":"npx","args":["-y","-p","verimail","verimail-mcp"]}}}
+{"mcpServers":{"mailvet":{"command":"npx","args":["-y","-p","mailvet","mailvet-mcp"]}}}
 ```
 
 Tools: `verify_email`, `verify_emails` (100 cap, summary সহ), দুটোই read-only।
@@ -372,14 +372,14 @@ Tools: `verify_email`, `verify_emails` (100 cap, summary সহ), দুটো�
 ## ১২. পরের ধাপ
 
 ```bash
-cd ~/verimail
+cd ~/mailvet
 git log --oneline          # a7bb887 npm package, ba8b27f Go + web
 
 # publish (npm auth দরকার)
 npm publish
 
 # GitHub repo (gh auth দরকার)
-gh repo create verimail --public --source=. --push
+gh repo create mailvet --public --source=. --push
 ```
 
 Deploy করলে সাধারণত: Go binary এক জায়গায় (`ALLOWED_ORIGIN` খালি রেখে), Next আলাদা জায়গায় `GO_API_URL` দিয়ে — অথবা একই host-এ Next-এর reverse proxy-র পেছনে। কোনো firewall rule-এ port 25 খোলার দরকার নেই, কারণ কোডে সেটা নেই।

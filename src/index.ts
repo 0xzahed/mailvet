@@ -1,5 +1,5 @@
 /**
- * verimail — check whether an email address is worth sending to.
+ * mailvet — check whether an email address is worth sending to.
  *
  * No mail is sent and SMTP (port 25) is never used, so `likely_valid` is a
  * strong signal, not proof: fake inboxes, catch-all domains and full mailboxes

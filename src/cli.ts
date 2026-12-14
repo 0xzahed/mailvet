@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * verimail CLI.
+ * mailvet CLI.
  *
  * stdout carries only the result (JSON, or CSV with `--csv`). Diagnostics go
  * to stderr. Exit codes: 0 ok, 1 usage/IO problem, 2 at least one invalid.
@@ -12,16 +12,16 @@ import { packageVersion } from './version.js';
 import { verifyEmails } from './verify.js';
 import type { VerifyManyOptions } from './types.js';
 
-const USAGE = `verimail ${packageVersion()} — check email addresses without sending mail
+const USAGE = `mailvet ${packageVersion()} — check email addresses without sending mail
 
 Usage
-  verimail [options] <email> [email...]
-  verimail [options] --csv <file|-> 
+  mailvet [options] <email> [email...]
+  mailvet [options] --csv <file|-> 
 
 Options
   --no-dns             skip DNS checks (syntax, disposable, role, typo only)
   --domain-age         look up registration date over RDAP; < 30 days is risky
-  --csv <file|->       read a CSV, append verimail_* columns, print CSV
+  --csv <file|->       read a CSV, append mailvet_* columns, print CSV
   --out <file>         write the result to a file instead of stdout
   --concurrency <n>    parallel DNS lookups (default 10, max 100)
   --timeout <ms>       per-query DNS timeout (default 5000)
@@ -139,7 +139,7 @@ export async function run(argv: string[]): Promise<number> {
     options = parseArgs(argv);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`verimail: ${message}\n\n${USAGE}`);
+    process.stderr.write(`mailvet: ${message}\n\n${USAGE}`);
     return 1;
   }
 
@@ -162,14 +162,14 @@ export async function run(argv: string[]): Promise<number> {
     try {
       text = options.csv === '-' ? readFileSync(0, 'utf8') : readFileSync(options.csv, 'utf8');
     } catch {
-      process.stderr.write(`verimail: cannot read ${options.csv}\n`);
+      process.stderr.write(`mailvet: cannot read ${options.csv}\n`);
       return 1;
     }
 
     const result = await verifyCsv(text, verifyOptions);
     if (!result.ok) {
       const reason = result.error === 'empty_csv' ? 'the CSV is empty' : 'no email column found';
-      process.stderr.write(`verimail: ${reason}\n`);
+      process.stderr.write(`mailvet: ${reason}\n`);
       return 1;
     }
 

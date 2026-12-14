@@ -105,7 +105,7 @@ describe('FR-13 CLI output and exit codes', () => {
   });
 
   it('writes JSON to --out instead of stdout', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'verimail-'));
+    const dir = mkdtempSync(join(tmpdir(), 'mailvet-'));
     const file = join(dir, 'result.json');
     const io = capture();
     try {
@@ -119,7 +119,7 @@ describe('FR-13 CLI output and exit codes', () => {
   });
 
   it('verifies a CSV file and reports invalid rows with exit 2', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'verimail-'));
+    const dir = mkdtempSync(join(tmpdir(), 'mailvet-'));
     const file = join(dir, 'leads.csv');
     writeFileSync(file, 'name,email\nAbu,abu@acme.io\nBad,nope\n');
 
@@ -127,7 +127,7 @@ describe('FR-13 CLI output and exit codes', () => {
     try {
       expect(await run(['--no-dns', '--csv', file])).toBe(2);
       const csv = io.out.join('');
-      expect(csv.split('\n')[0]).toMatch(/verimail_status/);
+      expect(csv.split('\n')[0]).toMatch(/mailvet_status/);
       expect(csv).toMatch(/invalid/);
     } finally {
       io.restore();

@@ -16,7 +16,7 @@ web/tsconfig.tsbuildinfo
 
 # Go
 server/bin/
-server/verimail-api
+server/mailvet-api
 
 # Editor lock files
 .~lock.*#

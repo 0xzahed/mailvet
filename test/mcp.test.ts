@@ -2,7 +2,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createVerimailServer } from '../src/mcp/server.js';
+import { createMailvetServer } from '../src/mcp/server.js';
 
 interface Connection {
   client: Client;
@@ -12,11 +12,11 @@ interface Connection {
 const open: Connection[] = [];
 
 async function connect(): Promise<Client> {
-  const server = createVerimailServer();
+  const server = createMailvetServer();
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
 
-  const client = new Client({ name: 'verimail-test', version: '0.0.0' });
+  const client = new Client({ name: 'mailvet-test', version: '0.0.0' });
   await client.connect(clientTransport);
 
   open.push({
@@ -100,7 +100,7 @@ describe('FR-14 MCP server', () => {
     const body = payload(result) as { csv: string; column: string };
     expect(body.column).toBe('email');
     expect(body.csv.split('\n')[0]).toBe(
-      'name,email,verimail_status,verimail_reasons,verimail_normalized,verimail_suggestion',
+      'name,email,mailvet_status,mailvet_reasons,mailvet_normalized,mailvet_suggestion',
     );
   });
 
