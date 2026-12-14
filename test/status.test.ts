@@ -30,12 +30,23 @@ describe('FR-10 status precedence', () => {
 
   it('reports every reason that applies', async () => {
     const result = await verifyEmail('info@gmial.com', {
-      resolver: fakeResolver({ 'gmial.com': { mx } }),
+      resolver: fakeResolver({ 'gmial.com': {} }),
     });
     expect(result.reasons).toContain('role_account');
     expect(result.reasons).toContain('possible_typo');
     expect(result.reasons).toContain('disposable');
-    expect(result.status).toBe('risky');
+    // No MX and no A/AAAA: the domain cannot receive mail, so the typo
+    // suggestion is useful — but invalid outranks risky.
+    expect(result.status).toBe('invalid');
+  });
+
+  it('does not second-guess a domain that can receive mail', async () => {
+    const result = await verifyEmail('abu@yahooo.com', {
+      resolver: fakeResolver({ 'yahooo.com': { mx } }),
+    });
+    expect(result.reasons).not.toContain('possible_typo');
+    expect(result.suggestion).toBeUndefined();
+    expect(result.status).toBe('likely_valid');
   });
 
   it('passes everything with likely_valid and no reasons', async () => {

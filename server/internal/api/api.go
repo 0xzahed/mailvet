@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -23,12 +24,24 @@ type Config struct {
 	MaxCSVRows    int
 	RatePerMinute int
 	AllowedOrigin string
+	// Deadline caps one verification batch.
+	Deadline time.Duration
+	// ProbeDomain is the batch health-probe name.
+	ProbeDomain string
+	// TrustProxy makes X-Real-IP authoritative; set it only when every request
+	// arrives through the Next.js proxy. Otherwise clients could pick their
+	// own rate-limit bucket.
+	TrustProxy bool
 	// DisableRateLimit is handy in tests.
 	DisableRateLimit bool
 }
 
 // ConfigFromEnv reads the small set of knobs the deployment needs.
 func ConfigFromEnv() Config {
+	probe := strings.TrimSpace(envString("HEALTH_PROBE_DOMAIN", verify.HealthProbeDomain))
+	if probe == "" {
+		probe = verify.HealthProbeDomain
+	}
 	return Config{
 		Version:       envString("VERIMAIL_VERSION", "0.1.0"),
 		Timeout:       time.Duration(envInt("DNS_TIMEOUT_MS", 5000)) * time.Millisecond,
@@ -36,6 +49,9 @@ func ConfigFromEnv() Config {
 		MaxCSVRows:    envInt("MAX_CSV_ROWS", 500),
 		RatePerMinute: envInt("RATE_LIMIT_PER_MIN", 60),
 		AllowedOrigin: strings.TrimSpace(envString("ALLOWED_ORIGIN", "")),
+		Deadline:      time.Duration(envInt("VERIFY_DEADLINE_MS", 60000)) * time.Millisecond,
+		ProbeDomain:   probe,
+		TrustProxy:    envBool("TRUST_PROXY", false),
 	}
 }
 
@@ -51,6 +67,12 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxCSVRows <= 0 {
 		c.MaxCSVRows = 500
+	}
+	if c.Deadline <= 0 {
+		c.Deadline = 60 * time.Second
+	}
+	if c.ProbeDomain == "" {
+		c.ProbeDomain = verify.HealthProbeDomain
 	}
 	return c
 }
@@ -69,6 +91,21 @@ func envInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+func envBool(key string, fallback bool) bool {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback
+	}
+	switch strings.ToLower(value) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 // NewHandler wires the routes and middlewares.
@@ -105,6 +142,8 @@ func (s *server) options(checkDNS bool) verify.Options {
 		Timeout:     s.cfg.Timeout,
 		Concurrency: verify.DefaultConcurrency,
 		Resolver:    s.cfg.Resolver,
+		Deadline:    s.cfg.Deadline,
+		ProbeDomain: s.cfg.ProbeDomain,
 	}
 	return opts
 }
@@ -192,7 +231,7 @@ func (s *server) cors(next http.Handler) http.Handler {
 func (s *server) limits(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && s.limiter != nil {
-			if !s.limiter.allow(clientKey(r)) {
+			if !s.limiter.allow(clientKey(r, s.cfg.TrustProxy)) {
 				w.Header().Set("Retry-After", "60")
 				writeError(w, http.StatusTooManyRequests, "rate limit exceeded, try again shortly")
 				return
@@ -203,20 +242,21 @@ func (s *server) limits(next http.Handler) http.Handler {
 	})
 }
 
-func clientKey(r *http.Request) string {
-	// Behind the Next.js proxy every request looks the same, so the proxy
-	// passes the visitor along; direct clients fall back to RemoteAddr.
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		if comma := strings.IndexByte(forwarded, ','); comma > 0 {
-			return strings.TrimSpace(forwarded[:comma])
+// clientKey identifies the caller for rate limiting.
+//
+// Behind the Next.js proxy every request shares one peer address, so the proxy
+// forwards the visitor as X-Real-IP. That header is only believed when
+// TRUST_PROXY is set; otherwise any client could rotate its own bucket.
+func clientKey(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		if candidate := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(candidate) != nil {
+			return candidate
 		}
-		return strings.TrimSpace(forwarded)
 	}
-	host := r.RemoteAddr
-	if colon := strings.LastIndexByte(host, ':'); colon > 0 {
-		host = host[:colon]
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
 	}
-	return host
+	return r.RemoteAddr
 }
 
 // --- token bucket ---

@@ -208,3 +208,45 @@ func hasReason(result Result, reason Reason) bool {
 	}
 	return false
 }
+
+func TestBatchDeadline(t *testing.T) {
+	opts := DefaultOptions()
+	opts.Resolver = hangingResolver{}
+	opts.Timeout = 5 * time.Second
+	opts.Deadline = 50 * time.Millisecond
+
+	started := time.Now()
+	results := Verify(context.Background(), []string{"a@acme.io", "b@example.com", "c@third.test"}, opts)
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("batch took %s; the deadline did not apply", elapsed)
+	}
+
+	for _, result := range results {
+		if result.Status != StatusUnknown {
+			t.Fatalf("got %s, want unknown", result.Status)
+		}
+		if result.Checks.MX == nil || result.Checks.MX.Error != "deadline_exceeded" {
+			t.Fatalf("unexpected mx check: %+v", result.Checks.MX)
+		}
+	}
+}
+
+func TestCustomProbeDomain(t *testing.T) {
+	resolver := newFakeResolver(map[string]zone{
+		"probe.test": mxZone("mx.probe.test"),
+		"acme.io":    mxZone("mx.acme.io"),
+	})
+	opts := testOptions(resolver)
+	health := true
+	opts.HealthCheck = &health
+	opts.ProbeDomain = "probe.test"
+
+	results := Verify(context.Background(), []string{"a@acme.io"}, opts)
+	if results[0].Status != StatusLikelyValid {
+		t.Fatalf("got %s", results[0].Status)
+	}
+	calls := resolver.snapshotCalls()
+	if len(calls) == 0 || calls[0] != "MX probe.test" {
+		t.Fatalf("expected the custom probe first, got %v", calls)
+	}
+}

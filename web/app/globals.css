@@ -629,6 +629,34 @@ tbody tr:hover {
   margin-bottom: 14px;
 }
 
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid rgba(246, 196, 83, 0.32);
+  background: rgba(246, 196, 83, 0.08);
+  border-radius: 12px;
+  font-size: 13px;
+  color: #f5d99a;
+}
+
+.notice code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: #ffe9b0;
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.notice .ghost {
+  flex: 0 0 auto;
+}
+
 .spinner {
   display: inline-block;
   width: 12px;

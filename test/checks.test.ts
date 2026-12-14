@@ -92,6 +92,30 @@ describe('FR-8 typo suggestion', () => {
     expect(isOneEditApart('gmailx.com', 'gmail.com')).toBe(true);
     expect(isOneEditApart('gnail.co', 'gmail.com')).toBe(false);
   });
+
+  it('only suggests when the address cannot work as written', async () => {
+    const noMail = await verifyEmail('abu@gmial.com', {
+      resolver: fakeResolver({ 'gmial.com': {} }),
+    });
+    expect(noMail.suggestion).toBe('abu@gmail.com');
+
+    const nullMx = await verifyEmail('abu@gmial.com', {
+      resolver: fakeResolver({ 'gmial.com': { mx: [{ priority: 0, exchange: '.' }] } }),
+    });
+    expect(nullMx.suggestion).toBe('abu@gmail.com');
+
+    const working = await verifyEmail('abu@gmial.com', {
+      resolver: fakeResolver({ 'gmial.com': { mx: mx('mx.gmial.com') } }),
+    });
+    expect(working.suggestion).toBeUndefined();
+    expect(working.reasons).not.toContain('possible_typo');
+  });
+
+  it('keeps the suggestion in offline mode', async () => {
+    const result = await verifyEmail('abu@gmial.com', { checkDns: false });
+    expect(result.suggestion).toBe('abu@gmail.com');
+    expect(result.reasons).toContain('possible_typo');
+  });
 });
 
 describe('FR-17 TLD typos', () => {

@@ -1,4 +1,4 @@
-import { GO_API_URL, jsonResponse, upstreamError } from '@/lib/upstream';
+import { upstreamError, upstreamFetch } from '@/lib/upstream';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -6,13 +6,19 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request): Promise<Response> {
   try {
     const body = await request.text();
-    const upstream = await fetch(`${GO_API_URL}/api/verify/csv`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body,
-      cache: 'no-store',
+    const upstream = await upstreamFetch(
+      '/api/verify/csv',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      },
+      request,
+    );
+    return new Response(await upstream.text(), {
+      status: upstream.status,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
     });
-    return jsonResponse(await upstream.text(), upstream.status);
   } catch (error) {
     return upstreamError(error);
   }

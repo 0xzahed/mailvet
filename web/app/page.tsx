@@ -67,19 +67,19 @@ export default function Page() {
   const fileInput = useRef<HTMLInputElement>(null);
   const emails = useMemo(() => splitEmails(raw), [raw]);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/health', { cache: 'no-store' })
-      .then((response) => {
-        if (!cancelled) setService(response.ok ? 'online' : 'offline');
-      })
-      .catch(() => {
-        if (!cancelled) setService('offline');
-      });
-    return () => {
-      cancelled = true;
-    };
+  const checkHealth = useCallback(async () => {
+    setService('checking');
+    try {
+      const response = await fetch('/api/health', { cache: 'no-store' });
+      setService(response.ok ? 'online' : 'offline');
+    } catch {
+      setService('offline');
+    }
   }, []);
+
+  useEffect(() => {
+    void checkHealth();
+  }, [checkHealth]);
 
   const reset = useCallback(() => {
     setResults([]);
@@ -212,6 +212,18 @@ export default function Page() {
           </span>
         </div>
       </header>
+
+      {service === 'offline' ? (
+        <div className="notice" role="status">
+          <span>
+            The verification API is not running. Start it with <code>cd server &amp;&amp; go run ./cmd/server</code> — or run{' '}
+            <code>npm run dev:all</code> from <code>web/</code> to start both.
+          </span>
+          <button type="button" className="ghost" onClick={() => void checkHealth()}>
+            Retry
+          </button>
+        </div>
+      ) : null}
 
       <div className="grid">
         <form className="card sticky" onSubmit={submit}>

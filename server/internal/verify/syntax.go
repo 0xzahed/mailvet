@@ -69,6 +69,11 @@ func validTLD(label string) bool {
 	if len(label) < 2 {
 		return false
 	}
+	// A punycode TLD (`.рф` → `xn--p1ai`) carries digits and hyphens; the
+	// label charset was already checked by validLabel.
+	if strings.HasPrefix(label, "xn--") {
+		return len(label) >= 6
+	}
 	for i := 0; i < len(label); i++ {
 		if label[i] < 'a' || label[i] > 'z' {
 			return false

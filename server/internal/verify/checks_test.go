@@ -159,19 +159,53 @@ func TestStatusPrecedence(t *testing.T) {
 }
 
 func TestAllReasonsReported(t *testing.T) {
-	resolver := newFakeResolver(map[string]zone{"gmial.com": mxZone("mx.gmial.com")})
+	// Domain exists (NODATA) but has no MX and no A/AAAA: cannot receive mail.
+	resolver := newFakeResolver(map[string]zone{"gmial.com": {}})
 	result := VerifyOne(context.Background(), "info@gmial.com", testOptions(resolver))
 
-	if result.Status != StatusRisky {
-		t.Fatalf("got %s, want risky", result.Status)
+	// The typo suggestion only fires when the address cannot work, so invalid
+	// outranks the risky reasons.
+	if result.Status != StatusInvalid {
+		t.Fatalf("got %s, want invalid", result.Status)
 	}
-	for _, reason := range []Reason{ReasonRoleAccount, ReasonPossibleTypo, ReasonDisposable} {
+	for _, reason := range []Reason{ReasonRoleAccount, ReasonPossibleTypo, ReasonDisposable, ReasonNoMailServer} {
 		if !hasReason(result, reason) {
 			t.Fatalf("missing %s in %v", reason, result.Reasons)
 		}
 	}
 	if result.Suggestion != "info@gmail.com" {
 		t.Fatalf("unexpected suggestion: %q", result.Suggestion)
+	}
+}
+
+func TestTypoNotReportedForWorkingDomain(t *testing.T) {
+	resolver := newFakeResolver(map[string]zone{"yahooo.com": mxZone("mx.yahooo.com")})
+	result := VerifyOne(context.Background(), "abu@yahooo.com", testOptions(resolver))
+
+	if hasReason(result, ReasonPossibleTypo) || result.Suggestion != "" {
+		t.Fatalf("must not second-guess a working domain: %+v", result)
+	}
+	if result.Status != StatusLikelyValid {
+		t.Fatalf("got %s, want likely_valid", result.Status)
+	}
+}
+
+func TestTypoReportedForNullMX(t *testing.T) {
+	resolver := newFakeResolver(map[string]zone{
+		"yahooo.com": {mx: []MXRecord{{Priority: 0, Exchange: "."}}, mxSet: true},
+	})
+	result := VerifyOne(context.Background(), "abu@yahooo.com", testOptions(resolver))
+
+	if !hasReason(result, ReasonPossibleTypo) || result.Suggestion != "abu@yahoo.com" {
+		t.Fatalf("expected a suggestion, got %+v", result)
+	}
+}
+
+func TestTypoSuppressedWhenDNSFails(t *testing.T) {
+	result := VerifyOne(context.Background(), "abu@yahooo.com", testOptions(&deadResolver{}))
+
+	if hasReason(result, ReasonPossibleTypo) || result.Suggestion != "" {
+		t.Fatalf("must not guess when DNS failed: %+v", result)
 	}
 }
 

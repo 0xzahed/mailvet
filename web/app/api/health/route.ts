@@ -1,12 +1,15 @@
-import { GO_API_URL, jsonResponse, upstreamError } from '@/lib/upstream';
+import { upstreamError, upstreamFetch } from '@/lib/upstream';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<Response> {
   try {
-    const upstream = await fetch(`${GO_API_URL}/api/health`, { cache: 'no-store' });
-    return jsonResponse(await upstream.text(), upstream.status);
+    const upstream = await upstreamFetch('/api/health', { method: 'GET' });
+    return new Response(await upstream.text(), {
+      status: upstream.status,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
   } catch (error) {
     return upstreamError(error);
   }

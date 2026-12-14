@@ -10,7 +10,8 @@ const MAX_LABEL_LENGTH = 63;
 /** RFC 5322 dot-atom characters (no quoting, no comments, no folding). */
 const LOCAL_ATOM = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+$/;
 const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-const TLD = /^[a-z]{2,}$/;
+/** Plain TLDs are letters; a punycode TLD (`.рф` → `xn--p1ai`) has digits/hyphens. */
+const TLD = /^(?:[a-z]{2,}|xn--[a-z0-9-]{2,})$/;
 
 function fail(error: SyntaxErrorCode): SyntaxResult {
   return { valid: false, normalized: null, local: null, domain: null, error };

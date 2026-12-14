@@ -53,6 +53,57 @@ function normalizeConcurrency(value: unknown): number {
   return Math.min(Math.max(Math.floor(parsed), 1), MAX_CONCURRENCY);
 }
 
+/** 0 disables the deadline (library default). */
+function normalizeDeadline(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Math.min(Math.floor(parsed), 10 * 60_000);
+}
+
+function normalizeProbeDomain(value: unknown): string {
+  if (typeof value !== 'string') return HEALTH_PROBE_DOMAIN;
+  const domain = value.trim().toLowerCase().replace(/\.$/, '');
+  return domain.length > 0 ? domain : HEALTH_PROBE_DOMAIN;
+}
+
+function deadlineOutcome(): DomainDnsOutcome {
+  return { ok: false, kind: 'dns_error', error: 'deadline_exceeded' };
+}
+
+/**
+ * Caps every lookup at a shared budget, so a 500-row upload cannot outlive the
+ * HTTP request. Lookups that miss the budget read as `unknown`.
+ */
+function withDeadline(
+  lookup: (domain: string) => Promise<DomainDnsOutcome>,
+  deadlineMs: number,
+): (domain: string) => Promise<DomainDnsOutcome> {
+  if (deadlineMs <= 0) return lookup;
+  const end = Date.now() + deadlineMs;
+
+  return (domain: string) => {
+    const remaining = end - Date.now();
+    if (remaining <= 0) return Promise.resolve(deadlineOutcome());
+
+    return new Promise<DomainDnsOutcome>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve(deadlineOutcome());
+      }, remaining);
+      if (typeof timer.unref === 'function') timer.unref();
+
+      void lookup(domain).then((outcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(outcome);
+      });
+    });
+  };
+}
+
 interface Context {
   checkDns: boolean;
   lookup: (domain: string) => Promise<DomainDnsOutcome>;
@@ -98,7 +149,8 @@ async function verifyOne(rawEmail: string, ctx: Context): Promise<VerifyResult> 
   checks.freeProvider = isFreeProvider(domain);
 
   const suggestionDomain = suggestDomain(domain);
-  const suggestion = suggestionDomain === null ? undefined : `${local}@${suggestionDomain}`;
+  let suggestion: string | undefined =
+    suggestionDomain === null ? undefined : `${local}@${suggestionDomain}`;
 
   if (ctx.checkDns) {
     const outcome = await ctx.lookup(domain);
@@ -114,6 +166,13 @@ async function verifyOne(rawEmail: string, ctx: Context): Promise<VerifyResult> 
       // null_mx or no_mail_server: the domain cannot receive mail.
       reasons.push(outcome.kind);
       status = worstStatus(status, 'invalid');
+    }
+
+    // A domain that can receive mail is real; do not second-guess it. A typo
+    // is only worth reporting when the address cannot work as written, and
+    // never when DNS failed (then we simply do not know).
+    if (suggestion !== undefined && (outcome.ok || outcome.kind === 'dns_error')) {
+      suggestion = undefined;
     }
   }
 
@@ -170,7 +229,10 @@ export async function verifyEmail(email: string, options: VerifyOptions = {}): P
     const checkDns = opts.checkDns !== false;
     const timeoutMs = normalizeTimeout(opts.timeoutMs);
     const resolver = resolveResolver(opts, timeoutMs);
-    const lookup = makeLookup(resolver, timeoutMs, new Map());
+    const lookup = withDeadline(
+      makeLookup(resolver, timeoutMs, new Map()),
+      normalizeDeadline(opts.deadlineMs),
+    );
     return await verifyOne(email, { checkDns, lookup });
   } catch {
     return unknownResult(typeof email === 'string' ? email : '');
@@ -199,7 +261,11 @@ export async function verifyEmails(
     const concurrency = normalizeConcurrency(opts.concurrency);
     const resolver = resolveResolver(opts, timeoutMs);
     const cache = new Map<string, Promise<DomainDnsOutcome>>();
-    const lookupAll = makeLookup(resolver, timeoutMs, cache);
+    const lookupAll = withDeadline(
+      makeLookup(resolver, timeoutMs, cache),
+      normalizeDeadline(opts.deadlineMs),
+    );
+    const probeDomain = normalizeProbeDomain(opts.healthProbeDomain);
 
     let healthy = true;
     const domains = new Set<string>();
@@ -211,7 +277,7 @@ export async function verifyEmails(
     if (checkDns && domains.size > 0) {
       const healthCheck = opts.healthCheck ?? opts.resolver === undefined;
       if (healthCheck) {
-        const probe = await lookupAll(HEALTH_PROBE_DOMAIN);
+        const probe = await lookupAll(probeDomain);
         healthy = probe.kind !== 'dns_error';
       }
     }

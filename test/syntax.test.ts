@@ -16,6 +16,16 @@ describe('FR-1 syntax', () => {
     expect(result.error).toBe('domain_invalid');
   });
 
+  it('accepts a punycode TLD', () => {
+    const result = checkSyntax('user@пример.рф');
+    expect(result.valid).toBe(true);
+    expect(result.normalized).toBe('user@xn--e1afmkfd.xn--p1ai');
+  });
+
+  it('still rejects a numeric TLD', () => {
+    expect(checkSyntax('a@example.123').valid).toBe(false);
+  });
+
   it('rejects a 65 character local part', () => {
     const result = checkSyntax(`${'a'.repeat(65)}@example.com`);
     expect(result.valid).toBe(false);

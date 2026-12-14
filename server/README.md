@@ -31,7 +31,10 @@ PORT=8080 ./bin/verimail-api
 | `DNS_TIMEOUT_MS` | `5000` | per-query timeout, retried once |
 | `MAX_EMAILS` | `100` | addresses per `/api/verify` call |
 | `MAX_CSV_ROWS` | `500` | data rows per CSV upload |
-| `RATE_LIMIT_PER_MIN` | `60` | POSTs per IP per minute (token bucket) |
+| `RATE_LIMIT_PER_MIN` | `60` | POSTs per visitor per minute (token bucket) |
+| `TRUST_PROXY` | `false` | believe `X-Real-IP` (set only behind the Next proxy) |
+| `VERIFY_DEADLINE_MS` | `60000` | whole-batch ceiling; late lookups read `unknown` |
+| `HEALTH_PROBE_DOMAIN` | `gmail.com` | name resolved before a batch |
 | `ALLOWED_ORIGIN` | *(empty)* | set only if a browser calls the API directly |
 
 ## Endpoints
@@ -69,12 +72,22 @@ file with `verimail_status`, `verimail_reasons`, `verimail_normalized`,
 
 - **Never throws at the caller.** Resolver failures become `status: "unknown"`
   with reason `dns_error`.
-- **Batch health probe.** Before a batch the service resolves `gmail.com`; if
-  that fails, every result is `unknown` instead of a false `invalid`.
+- **Batch health probe.** Before a batch the service resolves
+  `HEALTH_PROBE_DOMAIN` (default `gmail.com`); if that fails, every result is
+  `unknown` instead of a false `invalid`. Exclude the probe when the network
+  blocks that name.
+- **Batch deadline.** `VERIFY_DEADLINE_MS` caps the whole request, so a large
+  upload cannot outlive the HTTP connection. Unfinished lookups become
+  `unknown` with `dns_error: deadline_exceeded`.
 - **One lookup per domain** per request, at most 10 in flight.
+- **Typo suggestions only when useful.** A domain that can receive mail is
+  never second-guessed; a suggestion is made only for null MX / no mail server,
+  and never when DNS failed.
 - **Privacy.** Only the domain reaches DNS. Addresses are never logged, never
   stored; the log line has method, path, status, bytes and duration only.
-- **Rate limit.** Token bucket per `X-Forwarded-For` (or peer address).
+- **Rate limit.** Token bucket keyed on `X-Real-IP` when `TRUST_PROXY=true`
+  (the Next.js route handlers set it), otherwise on the peer address. The Go
+  port should stay private; otherwise a client can pick its own bucket.
 
 ## Data
 

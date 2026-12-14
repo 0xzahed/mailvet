@@ -6,15 +6,26 @@ export const DEFAULT_TIMEOUT_MS = 5000;
 /** NFR-3: every query is retried once. */
 const DNS_TRIES = 2;
 
-/** Errors that mean "this record type does not exist", not "resolver broke". */
-const ABSENT_CODES = new Set([
-  'ENODATA',
-  'ENODOMAIN',
-  'ENONAME',
-  'ENOTFOUND',
-  'NOTFOUND',
-  'NXDOMAIN',
-]);
+/**
+ * NXDOMAIN: the domain itself does not exist, so no record type can exist.
+ * c-ares reports this as ENOTFOUND; the aliases cover other resolver stacks.
+ */
+const NXDOMAIN_CODES = new Set(['ENOTFOUND', 'ENODOMAIN', 'NXDOMAIN', 'NOTFOUND']);
+/** NODATA: the domain exists but has no record of this type. */
+const NODATA_CODES = new Set(['ENODATA', 'ENONAME']);
+
+type Absence = 'nxdomain' | 'nodata' | 'resolver';
+
+function classify(err: unknown): Absence {
+  if (typeof err === 'object' && err !== null) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string') {
+      if (NXDOMAIN_CODES.has(code)) return 'nxdomain';
+      if (NODATA_CODES.has(code)) return 'nodata';
+    }
+  }
+  return 'resolver';
+}
 
 export type DomainDnsOutcome =
   | { ok: true; kind: 'mx'; records: MxRecordInfo[]; provider?: string }
@@ -41,15 +52,6 @@ function errorCode(err: unknown): string {
     if (typeof message === 'string' && message.length > 0) return 'EUNKNOWN';
   }
   return 'EUNKNOWN';
-}
-
-/** True when the failure is the resolver's fault (→ `unknown`), not the domain's. */
-function isResolverFailure(err: unknown): boolean {
-  if (typeof err === 'object' && err !== null) {
-    const code = (err as { code?: unknown }).code;
-    if (typeof code === 'string' && ABSENT_CODES.has(code)) return false;
-  }
-  return true;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -99,8 +101,13 @@ export async function lookupDomain(
     const raw = await withTimeout(resolver.resolveMx(domain), budget, 'MX');
     mxRecords = Array.isArray(raw) ? raw : [];
   } catch (err) {
-    if (isResolverFailure(err)) {
+    const absence = classify(err);
+    if (absence === 'resolver') {
       return { ok: false, kind: 'dns_error', error: errorCode(err) };
+    }
+    // NXDOMAIN: the name does not exist, so A/AAAA cannot exist either.
+    if (absence === 'nxdomain') {
+      return { ok: false, kind: 'no_mail_server' };
     }
     mxRecords = [];
   }
@@ -130,8 +137,12 @@ export async function lookupDomain(
         return { ok: true, kind: 'implicit' };
       }
     } catch (err) {
-      if (isResolverFailure(err)) {
+      const absence = classify(err);
+      if (absence === 'resolver') {
         return { ok: false, kind: 'dns_error', error: errorCode(err) };
+      }
+      if (absence === 'nxdomain') {
+        return { ok: false, kind: 'no_mail_server' };
       }
     }
   }

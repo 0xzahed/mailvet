@@ -93,3 +93,19 @@ func TestPunycodeKnownVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestPunycodeTLD(t *testing.T) {
+	result := CheckSyntax("user@пример.рф")
+	if !result.Valid {
+		t.Fatalf("expected valid, got %s", result.Error)
+	}
+	if result.Normalized == nil || *result.Normalized != "user@xn--e1afmkfd.xn--p1ai" {
+		t.Fatalf("unexpected normalized: %v", result.Normalized)
+	}
+}
+
+func TestNumericTLDRejected(t *testing.T) {
+	if CheckSyntax("a@example.123").Valid {
+		t.Fatal("a numeric TLD is not a TLD")
+	}
+}

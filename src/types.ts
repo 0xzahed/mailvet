@@ -88,6 +88,12 @@ export interface VerifyOptions {
   checkDns?: boolean;
   /** Per-query DNS timeout in ms. Default `5000`. */
   timeoutMs?: number;
+  /**
+   * Whole-operation deadline in ms. Lookups still pending when it passes read
+   * as `unknown` (`dns_error: deadline_exceeded`). Default `0` (no deadline);
+   * the HTTP service sets one so a big upload cannot outlive the request.
+   */
+  deadlineMs?: number;
   /** Custom resolver (tests, custom DNS). Default: system resolver. */
   resolver?: DnsResolver;
   /**
@@ -101,6 +107,11 @@ export interface VerifyOptions {
 export interface VerifyManyOptions extends VerifyOptions {
   /** Parallel DNS lookups. Default `10`, clamped to 1..100. */
   concurrency?: number;
+  /**
+   * Batch only: domain used for the health probe. Default `gmail.com`.
+   * Override when that name is blocked on the network.
+   */
+  healthProbeDomain?: string;
 }
 
 export type StatusCounts = Record<Status, number>;

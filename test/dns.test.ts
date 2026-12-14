@@ -38,10 +38,20 @@ describe('FR-3 MX lookup and A/AAAA fallback', () => {
     expect(result.reasons).toContain('no_mail_server');
   });
 
-  it('rejects an NXDOMAIN domain', async () => {
-    const result = await verifyEmail('abu@nope.tld', { resolver: fakeResolver({}) });
+  it('rejects an NXDOMAIN domain without querying A/AAAA', async () => {
+    const resolver = fakeResolver({});
+    const result = await verifyEmail('abu@nope.tld', { resolver });
     expect(result.status).toBe('invalid');
     expect(result.reasons).toContain('no_mail_server');
+    // NXDOMAIN means the name does not exist: no fallback query is useful.
+    expect(resolver.calls).toEqual(['MX nope.tld']);
+  });
+
+  it('still falls back when the domain exists but has no MX (NODATA)', async () => {
+    const resolver = fakeResolver({ 'acme.io': { a: ['93.184.216.34'] } });
+    const result = await verifyEmail('abu@acme.io', { resolver });
+    expect(result.status).toBe('likely_valid');
+    expect(resolver.calls).toEqual(['MX acme.io', 'A acme.io']);
   });
 });
 
@@ -101,8 +111,7 @@ describe('FR-5 DNS failures stay unknown', () => {
   });
 });
 
-describe('FR-16 DNS health check', () => {
-  it('marks a whole batch unknown when the resolver is broken', async () => {
+describe('FR-16 DNS health check', () => {  it('marks a whole batch unknown when the resolver is broken', async () => {
     const resolver = deadResolver('ETIMEOUT');
     const results = await verifyEmails(
       ['a@acme.io', 'b@example.com', 'c@mailinator.com'],
@@ -131,6 +140,46 @@ describe('FR-16 DNS health check', () => {
       'acme.io': { mx: [{ priority: 5, exchange: 'mx.acme.io' }] },
     });
     const results = await verifyEmails(['a@acme.io'], { resolver, healthCheck: true });
+    expect(results[0]?.status).toBe('likely_valid');
+  });
+
+  it('honours a custom probe domain', async () => {
+    const resolver = fakeResolver({
+      'probe.test': { mx: googleMx },
+      'acme.io': { mx: googleMx },
+    });
+    const results = await verifyEmails(['a@acme.io'], {
+      resolver,
+      healthCheck: true,
+      healthProbeDomain: 'probe.test',
+    });
+    expect(resolver.calls[0]).toBe('MX probe.test');
+    expect(results[0]?.status).toBe('likely_valid');
+  });
+});
+
+describe('batch deadline', () => {
+  it('stops waiting and reports unknown once the deadline passes', async () => {
+    const started = Date.now();
+    const results = await verifyEmails(
+      ['a@acme.io', 'b@example.com', 'c@third.test'],
+      { resolver: hangingResolver(), timeoutMs: 5_000, deadlineMs: 40, healthCheck: false },
+    );
+
+    expect(Date.now() - started).toBeLessThan(1_000);
+    for (const result of results) {
+      expect(result.status).toBe('unknown');
+      expect(result.reasons).toEqual(['dns_error']);
+      expect(result.checks.mx?.error).toBe('deadline_exceeded');
+    }
+  });
+
+  it('keeps results when everything finishes inside the deadline', async () => {
+    const results = await verifyEmails(['a@acme.io'], {
+      resolver: fakeResolver({ 'acme.io': { mx: googleMx } }),
+      deadlineMs: 5_000,
+      healthCheck: false,
+    });
     expect(results[0]?.status).toBe('likely_valid');
   });
 });

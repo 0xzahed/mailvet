@@ -13,7 +13,7 @@ Lightweight email verification for Node.js, without SMTP. Works anywhere, includ
 | Null MX (RFC 7505) | domain says "no mail here" | `invalid` |
 | Disposable domain (~11k, CC0 list) | `x@mailinator.com` | `risky` |
 | Role account | `info@`, `support@` | `risky` |
-| Likely typo | `abu@yahooo.com` → `abu@yahoo.com` | `risky` + suggestion |
+| Likely typo | `abu@gmial.com` → `abu@gmail.com` | suggestion (only when the domain cannot receive mail) |
 | Free provider, mail host from MX | gmail, Google Workspace, Microsoft 365 | info only |
 
 `likely_valid` means every check passed. It does **not** prove the mailbox exists: only an SMTP conversation can tell, and even that is unreliable for Gmail, Outlook and catch-all domains. DNS timeouts give `unknown`, never a crash.
@@ -29,14 +29,25 @@ npm install verimail
 ```ts
 import { verifyEmail, verifyEmails } from 'verimail';
 
-const r = await verifyEmail('abu@yahooo.com');
-// { status: 'risky', reasons: ['possible_typo'], suggestion: 'abu@yahoo.com', checks: {...} }
+const r = await verifyEmail('sales@mailinator.com');
+// { status: 'risky', reasons: ['disposable'], checks: {...} }
 
-const many = await verifyEmails(['a@acme.io', 'b@acme.io'], { concurrency: 10 });
+const typo = await verifyEmail('abu@gmial.com', { checkDns: false });
+// { status: 'risky', reasons: ['possible_typo'], suggestion: 'abu@gmail.com', ... }
+
+const many = await verifyEmails(['a@acme.io', 'b@acme.io'], {
+  concurrency: 10,
+  deadlineMs: 60_000,      // whole batch; late lookups read as `unknown`
+  healthProbeDomain: 'gmail.com',
+});
 // each domain is looked up once
 
 await verifyEmail('a@acme.io', { checkDns: false }); // offline: syntax, disposable, role, typo
 ```
+
+A typo suggestion is only made when the domain as written cannot receive
+mail (null MX or no MX/A record). A domain with a working mail host is never
+second-guessed, and nothing is suggested when DNS failed.
 
 ## CLI
 
@@ -97,6 +108,9 @@ cd server && go test ./... && go run ./cmd/server     # :8080
 
 # UI
 cd web && npm install && npm run dev                  # :3000
+
+# or both at once
+cd web && npm run dev:all
 ```
 
 The Go service reads the same CC0 disposable list; a Go test fails if the two

@@ -301,3 +301,52 @@ func TestNotFound(t *testing.T) {
 		t.Fatalf("status %d", code)
 	}
 }
+
+func TestClientKeyTrustProxy(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/api/verify", nil)
+	request.RemoteAddr = "10.0.0.9:5555"
+	request.Header.Set("X-Real-IP", "203.0.113.7")
+
+	if got := clientKey(request, false); got != "10.0.0.9" {
+		t.Fatalf("without TRUST_PROXY: got %q", got)
+	}
+	if got := clientKey(request, true); got != "203.0.113.7" {
+		t.Fatalf("with TRUST_PROXY: got %q", got)
+	}
+
+	request.Header.Set("X-Real-IP", "not-an-ip")
+	if got := clientKey(request, true); got != "10.0.0.9" {
+		t.Fatalf("invalid header must fall back to the peer: %q", got)
+	}
+}
+
+func TestRateLimitKeysOnForwardedIP(t *testing.T) {
+	handler := NewHandler(Config{
+		Version:       "test",
+		Resolver:      mxResolver(),
+		Timeout:       50 * time.Millisecond,
+		MaxEmails:     100,
+		MaxCSVRows:    500,
+		RatePerMinute: 1,
+		TrustProxy:    true,
+	})
+
+	call := func(ip string) int {
+		request := httptest.NewRequest(http.MethodPost, "/api/verify", strings.NewReader(`{"emails":["a@acme.io"]}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Real-IP", ip)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder.Code
+	}
+
+	if code := call("198.51.100.1"); code != http.StatusOK {
+		t.Fatalf("first visitor: %d", code)
+	}
+	if code := call("198.51.100.1"); code != http.StatusTooManyRequests {
+		t.Fatalf("same visitor should be limited: %d", code)
+	}
+	if code := call("198.51.100.2"); code != http.StatusOK {
+		t.Fatalf("a different visitor must get its own bucket: %d", code)
+	}
+}

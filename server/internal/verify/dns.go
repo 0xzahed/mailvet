@@ -120,6 +120,10 @@ func isNullRecord(record MXRecord) bool {
 //
 // Order: MX -> null MX -> A/AAAA fallback (RFC 5321 §5.1) -> no mail server.
 // Resolver failures return KindDNSError so callers answer `unknown`.
+//
+// net.Resolver collapses NXDOMAIN and NODATA into IsNotFound, so unlike the
+// TypeScript build this always runs the A/AAAA fallback for a missing name.
+// The verdict is identical (`no_mail_server`); the cost is one extra query.
 func LookupDomain(ctx context.Context, domain string, resolver Resolver, timeout time.Duration) Outcome {
 	if timeout <= 0 {
 		timeout = 5 * time.Second

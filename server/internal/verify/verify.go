@@ -27,6 +27,11 @@ type Options struct {
 	// HealthCheck defaults to true for the system resolver and false when a
 	// custom Resolver is injected.
 	HealthCheck *bool
+	// Deadline caps the whole batch. Lookups still pending when it passes
+	// read as `unknown` (dns_error: deadline_exceeded). Zero means no deadline.
+	Deadline time.Duration
+	// ProbeDomain overrides HealthProbeDomain for the batch health probe.
+	ProbeDomain string
 
 	// customResolver records whether the caller supplied a Resolver.
 	customResolver bool
@@ -51,6 +56,9 @@ func (o Options) normalized() Options {
 		o.Resolver = NewSystemResolver(o.Timeout)
 	} else {
 		o.customResolver = true
+	}
+	if o.ProbeDomain == "" {
+		o.ProbeDomain = HealthProbeDomain
 	}
 	return o
 }
@@ -100,12 +108,18 @@ func buildResult(email string, syntax SyntaxResult, outcome *Outcome) Result {
 		case KindDNSError:
 			reasons = append(reasons, ReasonDNSError)
 			status = worse(status, StatusUnknown)
+			// We do not know whether the address works: no typo claim.
+			suggestion = ""
 		case KindNoMailServer:
 			reasons = append(reasons, ReasonNoMailServer)
 			status = worse(status, StatusInvalid)
 		case KindNullMX:
 			reasons = append(reasons, ReasonNullMX)
 			status = worse(status, StatusInvalid)
+		case KindMX, KindImplicit:
+			// A working mail host means the domain is real. Never second-guess
+			// a domain that can actually receive mail.
+			suggestion = ""
 		}
 	}
 
@@ -151,12 +165,19 @@ func VerifyOne(ctx context.Context, email string, opts Options) Result {
 //   - each domain is resolved once
 //   - at most Concurrency lookups run at a time
 //   - a broken resolver yields `unknown`, never `invalid`
+//   - Deadline (when set) caps the whole batch
 func Verify(ctx context.Context, emails []string, opts Options) []Result {
 	results := make([]Result, len(emails))
 	if len(emails) == 0 {
 		return results
 	}
 	opts = opts.normalized()
+
+	if opts.Deadline > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Deadline)
+		defer cancel()
+	}
 
 	syntaxes := make([]SyntaxResult, len(emails))
 	domains := make([]string, 0, len(emails))
@@ -177,11 +198,11 @@ func Verify(ctx context.Context, emails []string, opts Options) []Result {
 
 	if opts.CheckDNS && len(domains) > 0 {
 		if opts.healthCheckEnabled() {
-			probe := LookupDomain(ctx, HealthProbeDomain, opts.Resolver, opts.Timeout)
+			probe := LookupDomain(ctx, opts.ProbeDomain, opts.Resolver, opts.Timeout)
 			if probe.Kind == KindDNSError {
 				healthy = false
-			} else if _, ok := seen[HealthProbeDomain]; ok {
-				outcomes[HealthProbeDomain] = probe
+			} else if _, ok := seen[opts.ProbeDomain]; ok {
+				outcomes[opts.ProbeDomain] = probe
 			}
 		}
 		if healthy {
@@ -227,11 +248,23 @@ func lookupAll(ctx context.Context, domains []string, opts Options, outcomes map
 	for _, domain := range domains {
 		domain := domain
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				mu.Lock()
+				outcomes[domain] = Outcome{Kind: KindDNSError, Error: "deadline_exceeded"}
+				mu.Unlock()
+				return
+			}
 			defer func() { <-sem }()
+
 			outcome := LookupDomain(ctx, domain, opts.Resolver, opts.Timeout)
+			if outcome.Kind == KindDNSError && ctx.Err() != nil {
+				outcome = Outcome{Kind: KindDNSError, Error: "deadline_exceeded"}
+			}
+
 			mu.Lock()
 			outcomes[domain] = outcome
 			mu.Unlock()
