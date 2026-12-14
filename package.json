@@ -1,0 +1,53 @@
+{
+  "name": "verimail",
+  "version": "0.1.0",
+  "description": "Verify email addresses without sending mail or touching SMTP port 25. Library, CLI and MCP server.",
+  "keywords": [
+    "email",
+    "email-verification",
+    "mx",
+    "disposable-email",
+    "mcp",
+    "cli",
+    "lead-generation"
+  ],
+  "license": "MIT",
+  "author": "Abu Zahed",
+  "type": "module",
+  "engines": {
+    "node": ">=18.18"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "verimail": "./dist/cli.js",
+    "verimail-mcp": "./dist/mcp.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-data.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "update:disposable": "node scripts/update-disposable.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.1.2"
+  }
+}

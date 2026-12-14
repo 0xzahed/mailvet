@@ -1,0 +1,84 @@
+# verimail
+
+Lightweight email verification for Node.js, without SMTP. Works anywhere, including cloud hosts that block port 25. Ships with an MCP server so AI assistants can use it too.
+
+**Status: 0.1.0, early.** The API may change before 1.0.
+
+## What it checks
+
+| Check | Example | Effect |
+| --- | --- | --- |
+| Syntax (RFC 5321 lengths, dot-atom) | `two..dots@x.com` | `invalid` |
+| Domain has a mail server (MX, else A/AAAA) | `a@no-such-domain.tld` | `invalid` |
+| Null MX (RFC 7505) | domain says "no mail here" | `invalid` |
+| Disposable domain (~11k, CC0 list) | `x@mailinator.com` | `risky` |
+| Role account | `info@`, `support@` | `risky` |
+| Likely typo | `abu@yahooo.com` → `abu@yahoo.com` | `risky` + suggestion |
+| Free provider, mail host from MX | gmail, Google Workspace, Microsoft 365 | info only |
+
+`likely_valid` means every check passed. It does **not** prove the mailbox exists: only an SMTP conversation can tell, and even that is unreliable for Gmail, Outlook and catch-all domains. DNS timeouts give `unknown`, never a crash.
+
+## Install
+
+```bash
+npm install verimail
+```
+
+## Use
+
+```ts
+import { verifyEmail, verifyEmails } from 'verimail';
+
+const r = await verifyEmail('abu@yahooo.com');
+// { status: 'risky', reasons: ['possible_typo'], suggestion: 'abu@yahoo.com', checks: {...} }
+
+const many = await verifyEmails(['a@acme.io', 'b@acme.io'], { concurrency: 10 });
+// each domain is looked up once
+
+await verifyEmail('a@acme.io', { checkDns: false }); // offline: syntax, disposable, role, typo
+```
+
+## CLI
+
+```bash
+npx verimail abu@example.com info@example.com
+npx verimail --no-dns abu@example.com
+```
+
+Exit code is `2` when any address is invalid.
+
+```bash
+npx verimail --csv leads.csv --out checked.csv
+```
+
+The email column is detected automatically and `verimail_status`, `verimail_reasons`, `verimail_normalized`, `verimail_suggestion` are appended.
+
+## MCP server
+
+Add to your MCP client config (Claude Desktop, Claude Code, Cursor):
+
+```json
+{
+  "mcpServers": {
+    "verimail": { "command": "npx", "args": ["-y", "-p", "verimail", "verimail-mcp"] }
+  }
+}
+```
+
+Tools: `verify_email` (one address) and `verify_emails` (up to 100, with a summary). Both are read-only.
+
+## Development
+
+```bash
+npm install
+npm test               # vitest, no network needed (DNS is faked)
+npm run build
+npm run update:disposable
+```
+
+## Data and licenses
+
+- Disposable domains: [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0 1.0.
+- Role and provider lists: written for this package, MIT.
+
+MIT © Abu Zahed 2026
