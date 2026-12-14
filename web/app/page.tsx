@@ -38,6 +38,37 @@ function splitEmails(raw: string): string[] {
   return out;
 }
 
+/** Data rows in a CSV, counting quoted line breaks as part of the field. */
+function countCsvRows(text: string): number {
+  let rows = 0;
+  let inQuotes = false;
+  let lineHasContent = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    if (!inQuotes && (ch === '\n' || ch === '\r')) {
+      if (lineHasContent) rows += 1;
+      lineHasContent = false;
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      continue;
+    }
+    if (ch !== '\uFEFF' && ch.trim().length > 0) lineHasContent = true;
+  }
+  if (lineHasContent) rows += 1;
+  return Math.max(0, rows - 1);
+}
+
+function authLabel(result: VerifyResult): string | null {
+  const { spf, dmarc, domainAgeDays } = result.checks;
+  const parts: string[] = [];
+  if (spf !== undefined) parts.push(spf ? 'SPF ✓' : 'no SPF');
+  if (dmarc !== undefined) parts.push(dmarc ? 'DMARC ✓' : 'no DMARC');
+  if (domainAgeDays !== undefined) {
+    parts.push(domainAgeDays >= 365 ? `${Math.floor(domainAgeDays / 365)}y old` : `${domainAgeDays}d old`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 function hostLabel(result: VerifyResult): string {
   const parts: string[] = [];
   if (result.checks.provider) parts.push(result.checks.provider);
@@ -54,6 +85,7 @@ export default function Page() {
   const [csvText, setCsvText] = useState('');
   const [fileName, setFileName] = useState('');
   const [checkDns, setCheckDns] = useState(true);
+  const [checkAge, setCheckAge] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<VerifyResult[]>([]);
@@ -103,7 +135,7 @@ export default function Page() {
       const response = await fetch('/api/verify', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ emails, checkDns }),
+        body: JSON.stringify({ emails, checkDns, checkDomainAge: checkDns && checkAge }),
       });
       const payload = (await response.json().catch(() => null)) as
         | VerifyResponse
@@ -123,7 +155,7 @@ export default function Page() {
     } finally {
       setPending(false);
     }
-  }, [checkDns, emails, reset]);
+  }, [checkAge, checkDns, emails, reset]);
 
   const runCsv = useCallback(async () => {
     if (csvText.trim().length === 0) {
@@ -136,7 +168,7 @@ export default function Page() {
       const response = await fetch('/api/verify/csv', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ csv: csvText, checkDns }),
+        body: JSON.stringify({ csv: csvText, checkDns, checkDomainAge: checkDns && checkAge }),
       });
       const payload = (await response.json().catch(() => null)) as
         | CsvResponse
@@ -156,7 +188,7 @@ export default function Page() {
     } finally {
       setPending(false);
     }
-  }, [checkDns, csvText, reset]);
+  }, [checkAge, checkDns, csvText, reset]);
 
   const submit = useCallback(
     (event: React.FormEvent) => {
@@ -310,7 +342,7 @@ export default function Page() {
                 {fileName.length > 0 ? (
                   <div className="file-row">
                     <span>▸ {fileName}</span>
-                    <span className="muted">{csvText.split('\n').length - 1} rows</span>
+                    <span className="muted">{countCsvRows(csvText)} rows</span>
                   </div>
                 ) : null}
               </>
@@ -324,7 +356,24 @@ export default function Page() {
               />
               <span className="toggle-label">
                 <b>Check DNS</b>
-                <small>{checkDns ? 'MX → A/AAAA, one lookup per domain' : 'offline: syntax, disposable, role, typo'}</small>
+                <small>{checkDns ? 'MX → A/AAAA, SPF, DMARC — one lookup per domain' : 'offline: syntax, disposable, role, typo'}</small>
+              </span>
+            </label>
+
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={checkDns && checkAge}
+                disabled={!checkDns}
+                onChange={(event) => setCheckAge(event.target.checked)}
+              />
+              <span className="toggle-label">
+                <b>Check domain age</b>
+                <small>
+                  {checkDns
+                    ? 'RDAP lookup (domain only); under 30 days is risky'
+                    : 'needs DNS checks on'}
+                </small>
               </span>
             </label>
 
@@ -403,8 +452,8 @@ export default function Page() {
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((result) => (
-                    <tr key={result.email}>
+                  {results.map((result, index) => (
+                    <tr key={`${index}:${result.email}`}>
                       <td>
                         <span className="addr">
                           {result.email}
@@ -429,7 +478,10 @@ export default function Page() {
                           </span>
                         )}
                       </td>
-                      <td className={result.checks.provider ? 'muted' : 'muted'}>{hostLabel(result)}</td>
+                      <td className="muted">
+                        {hostLabel(result)}
+                        {authLabel(result) !== null ? <div className="sub">{authLabel(result)}</div> : null}
+                      </td>
                       <td>
                         {result.suggestion ? (
                           <button

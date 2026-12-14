@@ -41,7 +41,11 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"statuses":      []string{"invalid", "risky", "unknown", "likely_valid"},
 		"reasons": []string{
 			"invalid_syntax", "no_mail_server", "null_mx", "dns_error",
-			"disposable", "role_account", "possible_typo",
+			"disposable", "role_account", "possible_typo", "new_domain",
+		},
+		"domainAge": map[string]any{
+			"enabledByDefault": s.cfg.CheckDomainAge,
+			"newDomainDays":    verify.NewDomainDays,
 		},
 		"limits": map[string]int{
 			"maxEmails":     s.cfg.MaxEmails,
@@ -55,8 +59,9 @@ func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
 }
 
 type verifyRequest struct {
-	Emails   []string `json:"emails"`
-	CheckDNS *bool    `json:"checkDns"`
+	Emails         []string `json:"emails"`
+	CheckDNS       *bool    `json:"checkDns"`
+	CheckDomainAge *bool    `json:"checkDomainAge"`
 }
 
 type verifyResponse struct {
@@ -91,7 +96,7 @@ func (s *server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	started := time.Now()
-	results := verify.Verify(r.Context(), emails, s.options(checkDNSEnabled(request.CheckDNS)))
+	results := verify.Verify(r.Context(), emails, s.options(checkDNSEnabled(request.CheckDNS), request.CheckDomainAge))
 	writeJSON(w, http.StatusOK, verifyResponse{
 		Summary:    verify.Summarize(results),
 		Results:    results,
@@ -118,6 +123,7 @@ func (s *server) handleVerifyCSV(w http.ResponseWriter, r *http.Request) {
 	var (
 		text     string
 		checkDNS = true
+		checkAge *bool
 		column   string
 	)
 
@@ -131,20 +137,24 @@ func (s *server) handleVerifyCSV(w http.ResponseWriter, r *http.Request) {
 		text = string(body)
 	default:
 		var request struct {
-			CSV      string `json:"csv"`
-			CheckDNS *bool  `json:"checkDns"`
-			Column   string `json:"column"`
+			CSV            string `json:"csv"`
+			CheckDNS       *bool  `json:"checkDns"`
+			CheckDomainAge *bool  `json:"checkDomainAge"`
+			Column         string `json:"column"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&request); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
 		text = request.CSV
 		checkDNS = checkDNSEnabled(request.CheckDNS)
+		checkAge = request.CheckDomainAge
 		column = request.Column
 	}
 
-	response, err := s.verifyCSV(r, text, checkDNS, column)
+	response, err := s.verifyCSV(r, text, s.options(checkDNS, checkAge), column)
 	if err != nil {
 		switch {
 		case errors.Is(err, errEmptyCSV), errors.Is(err, errNoEmailColumn):

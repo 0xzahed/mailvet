@@ -15,6 +15,8 @@ Lightweight email verification for Node.js, without SMTP. Works anywhere, includ
 | Role account | `info@`, `support@` | `risky` |
 | Likely typo | `abu@gmial.com` → `abu@gmail.com` | suggestion (only when the domain cannot receive mail) |
 | Free provider, mail host from MX | gmail, Google Workspace, Microsoft 365 | info only |
+| SPF / DMARC published | `v=spf1 …`, `_dmarc` → `v=DMARC1` | info only (`checks.spf`, `checks.dmarc`) |
+| Domain age over RDAP *(opt-in)* | registered 3 days ago | `risky` (`new_domain`) when under 30 days |
 
 `likely_valid` means every check passed. It does **not** prove the mailbox exists: only an SMTP conversation can tell, and even that is unreliable for Gmail, Outlook and catch-all domains. DNS timeouts give `unknown`, never a crash.
 
@@ -43,7 +45,13 @@ const many = await verifyEmails(['a@acme.io', 'b@acme.io'], {
 // each domain is looked up once
 
 await verifyEmail('a@acme.io', { checkDns: false }); // offline: syntax, disposable, role, typo
+
+await verifyEmail('a@acme.io', { checkDomainAge: true }); // + RDAP registration date
 ```
+
+`checkDomainAge` is off by default because it sends the domain (never the
+address) to `rdap.org` over HTTPS. Free-mail domains are never looked up, and
+a failed or rate-limited lookup changes no verdict.
 
 A typo suggestion is only made when the domain as written cannot receive
 mail (null MX or no MX/A record). A domain with a working mail host is never
@@ -54,6 +62,7 @@ second-guessed, and nothing is suggested when DNS failed.
 ```bash
 npx verimail abu@example.com info@example.com
 npx verimail --no-dns abu@example.com
+npx verimail --domain-age abu@example.com
 ```
 
 Exit code is `2` when any address is invalid.
@@ -76,7 +85,7 @@ Add to your MCP client config (Claude Desktop, Claude Code, Cursor):
 }
 ```
 
-Tools: `verify_email` (one address) and `verify_emails` (up to 100, with a summary). Both are read-only.
+Tools: `verify_email` (one address) and `verify_emails` (up to 100, with a summary). Both are read-only and accept `checkDomainAge`.
 
 ## Development
 

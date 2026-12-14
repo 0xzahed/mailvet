@@ -1,5 +1,6 @@
 import { DEFAULT_TIMEOUT_MS, createSystemResolver, lookupDomainSafe, toMxCheck } from './dns.js';
 import type { DomainDnsOutcome } from './dns.js';
+import { NEW_DOMAIN_DAYS, createRdapLookup, domainAgeDays, safeRegistrationLookup } from './age.js';
 import { isDisposable } from './disposable.js';
 import { isFreeProvider } from './freemail.js';
 import { runPool } from './pool.js';
@@ -10,6 +11,7 @@ import type {
   Checks,
   DnsResolver,
   Reason,
+  RegistrationLookup,
   Status,
   StatusCounts,
   SyntaxResult,
@@ -71,26 +73,27 @@ function deadlineOutcome(): DomainDnsOutcome {
 }
 
 /**
- * Caps every lookup at a shared budget, so a 500-row upload cannot outlive the
- * HTTP request. Lookups that miss the budget read as `unknown`.
+ * Caps every lookup at a shared budget (`end`, epoch ms; 0 = none), so a
+ * 500-row upload cannot outlive the HTTP request. Lookups that miss the budget
+ * resolve to `late()` — `unknown` for DNS, "no date" for domain age.
  */
-function withDeadline(
-  lookup: (domain: string) => Promise<DomainDnsOutcome>,
-  deadlineMs: number,
-): (domain: string) => Promise<DomainDnsOutcome> {
-  if (deadlineMs <= 0) return lookup;
-  const end = Date.now() + deadlineMs;
+function withDeadline<T>(
+  lookup: (domain: string) => Promise<T>,
+  end: number,
+  late: () => T,
+): (domain: string) => Promise<T> {
+  if (end <= 0) return lookup;
 
   return (domain: string) => {
     const remaining = end - Date.now();
-    if (remaining <= 0) return Promise.resolve(deadlineOutcome());
+    if (remaining <= 0) return Promise.resolve(late());
 
-    return new Promise<DomainDnsOutcome>((resolve) => {
+    return new Promise<T>((resolve) => {
       let settled = false;
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        resolve(deadlineOutcome());
+        resolve(late());
       }, remaining);
       if (typeof timer.unref === 'function') timer.unref();
 
@@ -107,6 +110,8 @@ function withDeadline(
 interface Context {
   checkDns: boolean;
   lookup: (domain: string) => Promise<DomainDnsOutcome>;
+  /** Present only when `checkDomainAge` is on. */
+  age?: (domain: string) => Promise<Date | null>;
 }
 
 function baseChecks(syntax: SyntaxResult): Checks {
@@ -159,6 +164,17 @@ async function verifyOne(rawEmail: string, ctx: Context): Promise<VerifyResult> 
       if (outcome.kind === 'mx' && outcome.provider !== undefined) {
         checks.provider = outcome.provider;
       }
+      if (outcome.spf !== undefined) checks.spf = outcome.spf;
+      if (outcome.dmarc !== undefined) checks.dmarc = outcome.dmarc;
+
+      // Only for a domain that works: a dead one is already `invalid`.
+      if (ctx.age !== undefined && !checks.freeProvider) {
+        const registered = await ctx.age(domain);
+        if (registered !== null) {
+          checks.registered = registered.toISOString();
+          checks.domainAgeDays = domainAgeDays(registered);
+        }
+      }
     } else if (outcome.kind === 'dns_error') {
       reasons.push('dns_error');
       status = worstStatus(status, 'unknown');
@@ -186,6 +202,10 @@ async function verifyOne(rawEmail: string, ctx: Context): Promise<VerifyResult> 
   }
   if (suggestion !== undefined) {
     reasons.push('possible_typo');
+    status = worstStatus(status, 'risky');
+  }
+  if (checks.domainAgeDays !== undefined && checks.domainAgeDays < NEW_DOMAIN_DAYS) {
+    reasons.push('new_domain');
     status = worstStatus(status, 'risky');
   }
 
@@ -219,6 +239,38 @@ function resolveResolver(options: VerifyOptions, timeoutMs: number): DnsResolver
   return options.resolver ?? createSystemResolver(timeoutMs);
 }
 
+function cached<T>(
+  lookup: (domain: string) => Promise<T>,
+): (domain: string) => Promise<T> {
+  const cache = new Map<string, Promise<T>>();
+  return (domain: string) => {
+    const key = domain.toLowerCase().replace(/\.$/, '');
+    let pending = cache.get(key);
+    if (pending === undefined) {
+      pending = lookup(key);
+      cache.set(key, pending);
+    }
+    return pending;
+  };
+}
+
+/** Builds the shared DNS + domain-age lookups for one call. */
+function buildLookups(opts: VerifyOptions): Omit<Context, 'checkDns'> {
+  const timeoutMs = normalizeTimeout(opts.timeoutMs);
+  const deadlineMs = normalizeDeadline(opts.deadlineMs);
+  const end = deadlineMs > 0 ? Date.now() + deadlineMs : 0;
+  const resolver = resolveResolver(opts, timeoutMs);
+
+  const lookup = withDeadline(makeLookup(resolver, timeoutMs, new Map()), end, deadlineOutcome);
+  if (opts.checkDomainAge !== true || opts.checkDns === false) return { lookup };
+
+  const registration: RegistrationLookup = safeRegistrationLookup(
+    opts.registrationLookup ?? createRdapLookup(timeoutMs),
+  );
+  const age = withDeadline(cached(registration), end, () => null);
+  return { lookup, age };
+}
+
 /**
  * Verify one address. Never throws and never rejects: any unexpected failure
  * degrades to `unknown`.
@@ -227,13 +279,7 @@ export async function verifyEmail(email: string, options: VerifyOptions = {}): P
   try {
     const opts = options ?? {};
     const checkDns = opts.checkDns !== false;
-    const timeoutMs = normalizeTimeout(opts.timeoutMs);
-    const resolver = resolveResolver(opts, timeoutMs);
-    const lookup = withDeadline(
-      makeLookup(resolver, timeoutMs, new Map()),
-      normalizeDeadline(opts.deadlineMs),
-    );
-    return await verifyOne(email, { checkDns, lookup });
+    return await verifyOne(email, { checkDns, ...buildLookups(opts) });
   } catch {
     return unknownResult(typeof email === 'string' ? email : '');
   }
@@ -257,14 +303,8 @@ export async function verifyEmails(
   try {
     const opts = options ?? {};
     const checkDns = opts.checkDns !== false;
-    const timeoutMs = normalizeTimeout(opts.timeoutMs);
     const concurrency = normalizeConcurrency(opts.concurrency);
-    const resolver = resolveResolver(opts, timeoutMs);
-    const cache = new Map<string, Promise<DomainDnsOutcome>>();
-    const lookupAll = withDeadline(
-      makeLookup(resolver, timeoutMs, cache),
-      normalizeDeadline(opts.deadlineMs),
-    );
+    const { lookup: lookupAll, age } = buildLookups(opts);
     const probeDomain = normalizeProbeDomain(opts.healthProbeDomain);
 
     let healthy = true;
@@ -292,14 +332,17 @@ export async function verifyEmails(
         });
     } else if (checkDns) {
       await runPool([...domains], concurrency, async (domain) => {
-        await lookupAll(domain);
+        const outcome = await lookupAll(domain);
+        // Warm the age cache inside the same concurrency budget.
+        if (age !== undefined && outcome.ok && !isFreeProvider(domain)) await age(domain);
       });
       lookup = lookupAll;
     } else {
       lookup = lookupAll;
     }
 
-    return await Promise.all(list.map((email) => verifyOne(email, { checkDns, lookup })));
+    const ctx: Context = healthy && age !== undefined ? { checkDns, lookup, age } : { checkDns, lookup };
+    return await Promise.all(list.map((email) => verifyOne(email, ctx)));
   } catch {
     return list.map((email) => unknownResult(typeof email === 'string' ? email : ''));
   }

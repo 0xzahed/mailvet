@@ -18,12 +18,16 @@ import (
 type Config struct {
 	Version string
 	// Resolver overrides DNS (tests only).
-	Resolver      verify.Resolver
-	Timeout       time.Duration
-	MaxEmails     int
-	MaxCSVRows    int
-	RatePerMinute int
-	AllowedOrigin string
+	Resolver verify.Resolver
+	// RegistrationLookup overrides RDAP (tests only).
+	RegistrationLookup verify.RegistrationLookup
+	// CheckDomainAge is the default when a request does not say.
+	CheckDomainAge bool
+	Timeout        time.Duration
+	MaxEmails      int
+	MaxCSVRows     int
+	RatePerMinute  int
+	AllowedOrigin  string
 	// Deadline caps one verification batch.
 	Deadline time.Duration
 	// ProbeDomain is the batch health-probe name.
@@ -52,6 +56,8 @@ func ConfigFromEnv() Config {
 		Deadline:      time.Duration(envInt("VERIFY_DEADLINE_MS", 60000)) * time.Millisecond,
 		ProbeDomain:   probe,
 		TrustProxy:    envBool("TRUST_PROXY", false),
+		// Off by default: it sends the domain to rdap.org over HTTPS.
+		CheckDomainAge: envBool("CHECK_DOMAIN_AGE", false),
 	}
 }
 
@@ -136,14 +142,19 @@ type server struct {
 	limiter *limiter
 }
 
-func (s *server) options(checkDNS bool) verify.Options {
+func (s *server) options(checkDNS bool, checkAge *bool) verify.Options {
 	opts := verify.Options{
-		CheckDNS:    checkDNS,
-		Timeout:     s.cfg.Timeout,
-		Concurrency: verify.DefaultConcurrency,
-		Resolver:    s.cfg.Resolver,
-		Deadline:    s.cfg.Deadline,
-		ProbeDomain: s.cfg.ProbeDomain,
+		CheckDNS:           checkDNS,
+		Timeout:            s.cfg.Timeout,
+		Concurrency:        verify.DefaultConcurrency,
+		Resolver:           s.cfg.Resolver,
+		Deadline:           s.cfg.Deadline,
+		ProbeDomain:        s.cfg.ProbeDomain,
+		CheckDomainAge:     s.cfg.CheckDomainAge,
+		RegistrationLookup: s.cfg.RegistrationLookup,
+	}
+	if checkAge != nil {
+		opts.CheckDomainAge = *checkAge
 	}
 	return opts
 }

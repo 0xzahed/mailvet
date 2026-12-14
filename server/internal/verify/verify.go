@@ -32,6 +32,12 @@ type Options struct {
 	Deadline time.Duration
 	// ProbeDomain overrides HealthProbeDomain for the batch health probe.
 	ProbeDomain string
+	// CheckDomainAge looks up the registration date over RDAP and marks
+	// domains younger than NewDomainDays as new_domain. Needs CheckDNS.
+	// Free-mail providers are never looked up.
+	CheckDomainAge bool
+	// RegistrationLookup overrides RDAP (tests).
+	RegistrationLookup RegistrationLookup
 
 	// customResolver records whether the caller supplied a Resolver.
 	customResolver bool
@@ -60,6 +66,9 @@ func (o Options) normalized() Options {
 	if o.ProbeDomain == "" {
 		o.ProbeDomain = HealthProbeDomain
 	}
+	if o.CheckDomainAge && o.RegistrationLookup == nil {
+		o.RegistrationLookup = NewRDAPLookup(o.Timeout)
+	}
 	return o
 }
 
@@ -71,7 +80,8 @@ func (o Options) healthCheckEnabled() bool {
 }
 
 // buildResult assembles the verdict from syntax plus an optional DNS outcome.
-func buildResult(email string, syntax SyntaxResult, outcome *Outcome) Result {
+// registered, when non-nil, is the RDAP registration date of the domain.
+func buildResult(email string, syntax SyntaxResult, outcome *Outcome, registered *time.Time) Result {
 	checks := Checks{Syntax: syntax}
 
 	if !syntax.Valid || syntax.Domain == nil || syntax.Local == nil {
@@ -104,6 +114,8 @@ func buildResult(email string, syntax SyntaxResult, outcome *Outcome) Result {
 		if outcome.Provider != "" {
 			checks.Provider = outcome.Provider
 		}
+		checks.SPF = outcome.SPF
+		checks.DMARC = outcome.DMARC
 		switch outcome.Kind {
 		case KindDNSError:
 			reasons = append(reasons, ReasonDNSError)
@@ -135,6 +147,15 @@ func buildResult(email string, syntax SyntaxResult, outcome *Outcome) Result {
 		reasons = append(reasons, ReasonPossibleTypo)
 		status = worse(status, StatusRisky)
 	}
+	if registered != nil && outcome != nil && (outcome.Kind == KindMX || outcome.Kind == KindImplicit) {
+		days := DomainAgeDays(*registered, time.Now())
+		checks.Registered = registered.UTC().Format(time.RFC3339)
+		checks.DomainAgeDays = &days
+		if days < NewDomainDays {
+			reasons = append(reasons, ReasonNewDomain)
+			status = worse(status, StatusRisky)
+		}
+	}
 
 	result := Result{
 		Email:      email,
@@ -154,10 +175,22 @@ func VerifyOne(ctx context.Context, email string, opts Options) Result {
 	opts = opts.normalized()
 	syntax := CheckSyntax(email)
 	if !opts.CheckDNS || !syntax.Valid || syntax.Domain == nil {
-		return buildResult(email, syntax, nil)
+		return buildResult(email, syntax, nil, nil)
 	}
-	outcome := LookupDomain(ctx, *syntax.Domain, opts.Resolver, opts.Timeout)
-	return buildResult(email, syntax, &outcome)
+	if opts.Deadline > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Deadline)
+		defer cancel()
+	}
+	domain := *syntax.Domain
+	outcome := LookupDomain(ctx, domain, opts.Resolver, opts.Timeout)
+	var registered *time.Time
+	if wantsAge(opts, domain, outcome) {
+		if date, ok := lookupAge(ctx, opts, domain); ok {
+			registered = &date
+		}
+	}
+	return buildResult(email, syntax, &outcome, registered)
 }
 
 // Verify checks a batch:
@@ -216,13 +249,18 @@ func Verify(ctx context.Context, emails []string, opts Options) []Result {
 		}
 	}
 
+	ages := map[string]time.Time{}
+	if opts.CheckDNS && healthy && opts.CheckDomainAge {
+		ages = lookupAges(ctx, opts, outcomes)
+	}
+
 	for i, email := range emails {
 		if !opts.CheckDNS {
-			results[i] = buildResult(email, syntaxes[i], nil)
+			results[i] = buildResult(email, syntaxes[i], nil, nil)
 			continue
 		}
 		if syntaxes[i].Domain == nil {
-			results[i] = buildResult(email, syntaxes[i], nil)
+			results[i] = buildResult(email, syntaxes[i], nil, nil)
 			continue
 		}
 		domain := *syntaxes[i].Domain
@@ -235,9 +273,71 @@ func Verify(ctx context.Context, emails []string, opts Options) []Result {
 			// Domain appeared after the prefetch (should not happen) — look it up.
 			outcome = LookupDomain(ctx, domain, opts.Resolver, opts.Timeout)
 		}
-		results[i] = buildResult(email, syntaxes[i], &outcome)
+		var registered *time.Time
+		if date, found := ages[domain]; found {
+			registered = &date
+		}
+		results[i] = buildResult(email, syntaxes[i], &outcome, registered)
 	}
 	return results
+}
+
+// wantsAge: only working, non-free-mail domains are worth an RDAP query.
+func wantsAge(opts Options, domain string, outcome Outcome) bool {
+	if !opts.CheckDomainAge || opts.RegistrationLookup == nil || IsFreeProvider(domain) {
+		return false
+	}
+	return outcome.Kind == KindMX || outcome.Kind == KindImplicit
+}
+
+// lookupAge runs one RDAP query, abandoning it when ctx ends even if the
+// lookup itself ignores ctx.
+func lookupAge(ctx context.Context, opts Options, domain string) (time.Time, bool) {
+	type answer struct {
+		date time.Time
+		ok   bool
+	}
+	done := make(chan answer, 1)
+	go func() {
+		date, ok := safeRegistration(ctx, opts.RegistrationLookup, domain)
+		done <- answer{date, ok}
+	}()
+	select {
+	case got := <-done:
+		return got.date, got.ok
+	case <-ctx.Done():
+		return time.Time{}, false
+	}
+}
+
+func lookupAges(ctx context.Context, opts Options, outcomes map[string]Outcome) map[string]time.Time {
+	ages := make(map[string]time.Time, len(outcomes))
+	sem := make(chan struct{}, opts.Concurrency)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for domain, outcome := range outcomes {
+		if !wantsAge(opts, domain, outcome) {
+			continue
+		}
+		domain := domain
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			if date, ok := lookupAge(ctx, opts, domain); ok {
+				mu.Lock()
+				ages[domain] = date
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return ages
 }
 
 func lookupAll(ctx context.Context, domains []string, opts Options, outcomes map[string]Outcome) {

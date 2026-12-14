@@ -6,6 +6,7 @@ import (
 	"net"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -13,6 +14,12 @@ import (
 type Resolver interface {
 	LookupMX(ctx context.Context, domain string) ([]MXRecord, error)
 	LookupHost(ctx context.Context, domain string) ([]string, error)
+}
+
+// TXTResolver is optional: a Resolver that also implements it gets the
+// SPF/DMARC signal. Each returned string is one whole TXT record.
+type TXTResolver interface {
+	LookupTXT(ctx context.Context, domain string) ([]string, error)
 }
 
 // Kind describes what DNS said about a domain.
@@ -32,6 +39,9 @@ type Outcome struct {
 	Records  []MXRecord
 	Provider string
 	Error    string
+	// SPF / DMARC presence; nil when unknown. Only set for KindMX/KindImplicit.
+	SPF   *bool
+	DMARC *bool
 }
 
 // SystemResolver uses the host resolver with the SRS retry budget.
@@ -81,6 +91,23 @@ func (r *SystemResolver) LookupHost(ctx context.Context, domain string) ([]strin
 		cancel()
 		if err == nil {
 			return hosts, nil
+		}
+		lastErr = err
+		if isAbsent(err) || ctx.Err() != nil {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func (r *SystemResolver) LookupTXT(ctx context.Context, domain string) ([]string, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		attemptCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		records, err := r.resolver.LookupTXT(attemptCtx, domain)
+		cancel()
+		if err == nil {
+			return records, nil
 		}
 		lastErr = err
 		if isAbsent(err) || ctx.Err() != nil {
@@ -156,7 +183,8 @@ func LookupDomain(ctx context.Context, domain string, resolver Resolver, timeout
 		for _, record := range usable {
 			exchanges = append(exchanges, record.Exchange)
 		}
-		return Outcome{Kind: KindMX, Records: usable, Provider: DetectProvider(exchanges)}
+		spf, dmarc := LookupMailAuth(ctx, domain, resolver, timeout)
+		return Outcome{Kind: KindMX, Records: usable, Provider: DetectProvider(exchanges), SPF: spf, DMARC: dmarc}
 	}
 
 	hosts, hostErr := resolver.LookupHost(lookupCtx, domain)
@@ -165,10 +193,63 @@ func LookupDomain(ctx context.Context, domain string, resolver Resolver, timeout
 			return Outcome{Kind: KindDNSError, Error: errorCode(hostErr)}
 		}
 	} else if len(hosts) > 0 {
-		return Outcome{Kind: KindImplicit}
+		spf, dmarc := LookupMailAuth(ctx, domain, resolver, timeout)
+		return Outcome{Kind: KindImplicit, SPF: spf, DMARC: dmarc}
 	}
 
 	return Outcome{Kind: KindNoMailServer}
+}
+
+// hasTXTRecord: true/false when known, nil when the resolver failed.
+// Absence (NXDOMAIN / NODATA) is a definite false.
+func hasTXTRecord(ctx context.Context, resolver TXTResolver, name string, match func(string) bool) *bool {
+	records, err := resolver.LookupTXT(ctx, name)
+	if err != nil {
+		if isAbsent(err) {
+			found := false
+			return &found
+		}
+		return nil
+	}
+	found := false
+	for _, record := range records {
+		if match(record) {
+			found = true
+			break
+		}
+	}
+	return &found
+}
+
+func isSPFRecord(record string) bool {
+	fields := strings.Fields(strings.ToLower(record))
+	return len(fields) > 0 && fields[0] == "v=spf1"
+}
+
+func isDMARCRecord(record string) bool {
+	tag, _, _ := strings.Cut(strings.TrimSpace(record), ";")
+	return strings.EqualFold(strings.TrimSpace(tag), "v=DMARC1")
+}
+
+// LookupMailAuth checks SPF on the domain and DMARC on _dmarc.<domain>.
+// Both stay nil when the resolver cannot answer TXT queries.
+func LookupMailAuth(ctx context.Context, domain string, resolver Resolver, timeout time.Duration) (spf, dmarc *bool) {
+	txt, ok := resolver.(TXTResolver)
+	if !ok {
+		return nil, nil
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	authCtx, cancel := context.WithTimeout(ctx, timeout*2)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); spf = hasTXTRecord(authCtx, txt, domain, isSPFRecord) }()
+	go func() { defer wg.Done(); dmarc = hasTXTRecord(authCtx, txt, "_dmarc."+domain, isDMARCRecord) }()
+	wg.Wait()
+	return spf, dmarc
 }
 
 func mxCheckFor(outcome Outcome) MXCheck {

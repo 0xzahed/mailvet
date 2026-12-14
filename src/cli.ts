@@ -20,6 +20,7 @@ Usage
 
 Options
   --no-dns             skip DNS checks (syntax, disposable, role, typo only)
+  --domain-age         look up registration date over RDAP; < 30 days is risky
   --csv <file|->       read a CSV, append verimail_* columns, print CSV
   --out <file>         write the result to a file instead of stdout
   --concurrency <n>    parallel DNS lookups (default 10, max 100)
@@ -37,13 +38,14 @@ Exit codes
 
 Statuses
   invalid       mail cannot be delivered (bad syntax, no mail server, null MX)
-  risky         deliverable, but sending is a risk (disposable, role, typo)
+  risky         deliverable, but sending is a risk (disposable, role, typo, new domain)
   unknown       DNS gave no answer, so nothing can be claimed
   likely_valid  every check passed — this is NOT proof the mailbox exists
 `;
 
 interface CliOptions {
   checkDns: boolean;
+  domainAge: boolean;
   emails: string[];
   csv?: string;
   out?: string;
@@ -64,7 +66,13 @@ function takeValue(args: string[], index: number, flag: string): string {
 }
 
 export function parseArgs(argv: string[]): CliOptions {
-  const options: CliOptions = { checkDns: true, emails: [], help: false, version: false };
+  const options: CliOptions = {
+    checkDns: true,
+    domainAge: false,
+    emails: [],
+    help: false,
+    version: false,
+  };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string;
@@ -82,6 +90,10 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     if (arg === '--no-dns') {
       options.checkDns = false;
+      continue;
+    }
+    if (arg === '--domain-age') {
+      options.domainAge = true;
       continue;
     }
     const eq = arg.indexOf('=');
@@ -141,6 +153,7 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   const verifyOptions: VerifyManyOptions = { checkDns: options.checkDns };
+  if (options.domainAge) verifyOptions.checkDomainAge = true;
   if (options.concurrency !== undefined) verifyOptions.concurrency = options.concurrency;
   if (options.timeoutMs !== undefined) verifyOptions.timeoutMs = options.timeoutMs;
 

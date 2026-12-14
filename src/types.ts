@@ -16,7 +16,8 @@ export type Reason =
   | 'dns_error'
   | 'disposable'
   | 'role_account'
-  | 'possible_typo';
+  | 'possible_typo'
+  | 'new_domain';
 
 /** Detailed syntax failure codes, returned by `checkSyntax`. */
 export type SyntaxErrorCode =
@@ -62,6 +63,14 @@ export interface Checks {
   freeProvider: boolean;
   /** MX-based mail provider, when recognised. */
   provider?: string;
+  /** Domain publishes an SPF record. Absent when DNS was skipped or TXT failed. */
+  spf?: boolean;
+  /** `_dmarc.<domain>` publishes a DMARC record. Absent when unknown. */
+  dmarc?: boolean;
+  /** RDAP registration date (ISO 8601), when `checkDomainAge` found one. */
+  registered?: string;
+  /** Whole days since registration, when known. */
+  domainAgeDays?: number;
 }
 
 export interface VerifyResult {
@@ -81,7 +90,12 @@ export interface DnsResolver {
   resolveMx(domain: string): Promise<MxRecordInfo[]>;
   resolve4(domain: string): Promise<string[]>;
   resolve6(domain: string): Promise<string[]>;
+  /** Optional: enables the SPF/DMARC signal. Same shape as `dns.resolveTxt`. */
+  resolveTxt?(domain: string): Promise<string[][]>;
 }
+
+/** Registration date of a domain, or null when unknown. Must never reject. */
+export type RegistrationLookup = (domain: string) => Promise<Date | null>;
 
 export interface VerifyOptions {
   /** Run DNS checks. Default `true`. When false, no network call happens. */
@@ -94,6 +108,14 @@ export interface VerifyOptions {
    * the HTTP service sets one so a big upload cannot outlive the request.
    */
   deadlineMs?: number;
+  /**
+   * Look up the domain's registration date over RDAP (HTTPS, domain only) and
+   * flag domains younger than 30 days as `new_domain`. Default `false`.
+   * Needs `checkDns`. Free-mail providers are never looked up.
+   */
+  checkDomainAge?: boolean;
+  /** Custom registration lookup (tests). Default: public RDAP via rdap.org. */
+  registrationLookup?: RegistrationLookup;
   /** Custom resolver (tests, custom DNS). Default: system resolver. */
   resolver?: DnsResolver;
   /**

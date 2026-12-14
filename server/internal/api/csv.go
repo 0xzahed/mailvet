@@ -28,7 +28,7 @@ type csvResponse struct {
 	DurationMs int64           `json:"durationMs"`
 }
 
-func (s *server) verifyCSV(r *http.Request, text string, checkDNS bool, forcedColumn string) (csvResponse, error) {
+func (s *server) verifyCSV(r *http.Request, text string, opts verify.Options, forcedColumn string) (csvResponse, error) {
 	text = strings.TrimPrefix(text, "\uFEFF")
 	if strings.TrimSpace(text) == "" {
 		return csvResponse{}, errEmptyCSV
@@ -77,7 +77,7 @@ func (s *server) verifyCSV(r *http.Request, text string, checkDNS bool, forcedCo
 		addresses = append(addresses, value)
 	}
 
-	results := verify.Verify(r.Context(), addresses, s.options(checkDNS))
+	results := verify.Verify(r.Context(), addresses, opts)
 	byEmail := make(map[string]verify.Result, len(results))
 	for _, result := range results {
 		byEmail[strings.TrimSpace(result.Email)] = result

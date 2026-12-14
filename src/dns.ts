@@ -27,9 +27,15 @@ function classify(err: unknown): Absence {
   return 'resolver';
 }
 
+/** SPF/DMARC presence. A field is absent when its TXT lookup failed. */
+export interface MailAuth {
+  spf?: boolean;
+  dmarc?: boolean;
+}
+
 export type DomainDnsOutcome =
-  | { ok: true; kind: 'mx'; records: MxRecordInfo[]; provider?: string }
-  | { ok: true; kind: 'implicit' }
+  | ({ ok: true; kind: 'mx'; records: MxRecordInfo[]; provider?: string } & MailAuth)
+  | ({ ok: true; kind: 'implicit' } & MailAuth)
   | { ok: false; kind: 'null_mx' }
   | { ok: false; kind: 'no_mail_server' }
   | { ok: false; kind: 'dns_error'; error: string };
@@ -41,6 +47,7 @@ export function createSystemResolver(timeoutMs: number = DEFAULT_TIMEOUT_MS): Dn
     resolveMx: (domain) => resolver.resolveMx(domain),
     resolve4: (domain) => resolver.resolve4(domain),
     resolve6: (domain) => resolver.resolve6(domain),
+    resolveTxt: (domain) => resolver.resolveTxt(domain),
   };
 }
 
@@ -79,6 +86,46 @@ function isNullMx(record: MxRecordInfo): boolean {
   if (typeof record.exchange !== 'string') return true;
   const exchange = record.exchange.trim();
   return exchange === '' || exchange === '.';
+}
+
+/**
+ * True / false when the TXT answer is known, undefined when the resolver
+ * failed. Absence (NXDOMAIN / NODATA) is a definite `false`.
+ */
+async function hasTxtRecord(
+  resolver: DnsResolver,
+  name: string,
+  prefix: RegExp,
+  budget: number,
+): Promise<boolean | undefined> {
+  if (typeof resolver.resolveTxt !== 'function') return undefined;
+  try {
+    const records = await withTimeout(resolver.resolveTxt(name), budget, 'TXT');
+    if (!Array.isArray(records)) return false;
+    return records.some((chunks) => prefix.test(Array.isArray(chunks) ? chunks.join('') : String(chunks)));
+  } catch (err) {
+    return classify(err) === 'resolver' ? undefined : false;
+  }
+}
+
+const SPF_RECORD = /^\s*v=spf1(\s|$)/i;
+const DMARC_RECORD = /^\s*v=DMARC1\s*(;|$)/i;
+
+/** SPF on the domain, DMARC on `_dmarc.<domain>`. Never throws. */
+export async function lookupMailAuth(
+  domain: string,
+  resolver: DnsResolver,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<MailAuth> {
+  const budget = Math.max(timeoutMs * (DNS_TRIES + 1), 100);
+  const [spf, dmarc] = await Promise.all([
+    hasTxtRecord(resolver, domain, SPF_RECORD, budget),
+    hasTxtRecord(resolver, `_dmarc.${domain}`, DMARC_RECORD, budget),
+  ]);
+  const auth: MailAuth = {};
+  if (spf !== undefined) auth.spf = spf;
+  if (dmarc !== undefined) auth.dmarc = dmarc;
+  return auth;
 }
 
 /**
@@ -122,9 +169,10 @@ export async function lookupDomain(
   if (usable.length > 0) {
     const records = [...usable].sort((a, b) => a.priority - b.priority);
     const provider = detectProvider(records.map((record) => record.exchange));
+    const auth = await lookupMailAuth(domain, resolver, timeoutMs);
     return provider === undefined
-      ? { ok: true, kind: 'mx', records }
-      : { ok: true, kind: 'mx', records, provider };
+      ? { ok: true, kind: 'mx', records, ...auth }
+      : { ok: true, kind: 'mx', records, provider, ...auth };
   }
 
   for (const family of ['A', 'AAAA'] as const) {
@@ -134,7 +182,7 @@ export async function lookupDomain(
           ? await withTimeout(resolver.resolve4(domain), budget, 'A')
           : await withTimeout(resolver.resolve6(domain), budget, 'AAAA');
       if (Array.isArray(addresses) && addresses.length > 0) {
-        return { ok: true, kind: 'implicit' };
+        return { ok: true, kind: 'implicit', ...(await lookupMailAuth(domain, resolver, timeoutMs)) };
       }
     } catch (err) {
       const absence = classify(err);

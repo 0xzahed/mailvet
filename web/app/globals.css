@@ -698,3 +698,9 @@ tbody tr:hover {
   white-space: nowrap;
   border: 0;
 }
+
+td .sub {
+  margin-top: 2px;
+  font-size: 11px;
+  opacity: 0.8;
+}

@@ -12,8 +12,9 @@ export {
   HEALTH_PROBE_DOMAIN,
   MAX_CONCURRENCY,
 } from './verify.js';
-export { createSystemResolver, lookupDomain, lookupDomainSafe } from './dns.js';
-export type { DomainDnsOutcome } from './dns.js';
+export { createSystemResolver, lookupDomain, lookupDomainSafe, lookupMailAuth } from './dns.js';
+export type { DomainDnsOutcome, MailAuth } from './dns.js';
+export { NEW_DOMAIN_DAYS, createRdapLookup, domainAgeDays, parseRegistrationDate } from './age.js';
 export { isDisposable, loadDisposableDomains, disposableDomainCount } from './disposable.js';
 export { isRoleAccount, ROLE_ACCOUNTS } from './role.js';
 export { isFreeProvider, FREE_PROVIDERS } from './freemail.js';
@@ -34,6 +35,7 @@ export type {
   MxCheck,
   MxRecordInfo,
   Reason,
+  RegistrationLookup,
   Status,
   StatusCounts,
   SyntaxErrorCode,

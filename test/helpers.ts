@@ -5,6 +5,8 @@ export interface Zone {
   mx?: MxRecordInfo[];
   a?: string[];
   aaaa?: string[];
+  /** TXT records, one string per record. Undefined → ENODATA. */
+  txt?: string[];
   /** Throw this DNS error code for every query on the domain. */
   error?: string;
 }
@@ -14,6 +16,8 @@ export interface FakeResolver extends DnsResolver {
   readonly calls: string[];
   /** Highest number of queries that were in flight at the same time. */
   readonly peak: number;
+  /** TXT queries, kept apart so MX/A call-count assertions stay exact. */
+  readonly txtCalls: string[];
 }
 
 function dnsError(code: string): Error {
@@ -31,6 +35,7 @@ function dnsError(code: string): Error {
  */
 export function fakeResolver(zones: Record<string, Zone>): FakeResolver {
   const calls: string[] = [];
+  const txtCalls: string[] = [];
   let inFlight = 0;
   let peak = 0;
 
@@ -56,8 +61,15 @@ export function fakeResolver(zones: Record<string, Zone>): FakeResolver {
 
   return {
     calls,
+    txtCalls,
     get peak() {
       return peak;
+    },
+    resolveTxt: async (domain) => {
+      txtCalls.push(`TXT ${domain}`);
+      const zone = zoneFor(domain);
+      if (zone.txt === undefined) throw dnsError('ENODATA');
+      return zone.txt.map((record) => [record]);
     },
     resolveMx: (domain) =>
       track('MX', domain, () => {
@@ -83,11 +95,13 @@ export function fakeResolver(zones: Record<string, Zone>): FakeResolver {
 /** A resolver that fails every query — models a broken/sandboxed network. */
 export function deadResolver(code = 'ESERVFAIL'): FakeResolver {
   const calls: string[] = [];
+  const txtCalls: string[] = [];
   const fail = (): never => {
     throw dnsError(code);
   };
   return {
     calls,
+    txtCalls,
     peak: 0,
     resolveMx: async (domain: string): Promise<never> => {
       calls.push(`MX ${domain}`);

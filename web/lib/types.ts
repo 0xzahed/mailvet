@@ -15,6 +15,7 @@ export const REASON_LABEL: Record<string, string> = {
   disposable: 'disposable',
   role_account: 'role account',
   possible_typo: 'typo?',
+  new_domain: 'new domain',
 };
 
 export interface SyntaxCheck {
@@ -38,6 +39,10 @@ export interface Checks {
   role: boolean;
   freeProvider: boolean;
   provider?: string;
+  spf?: boolean;
+  dmarc?: boolean;
+  registered?: string;
+  domainAgeDays?: number;
 }
 
 export interface VerifyResult {

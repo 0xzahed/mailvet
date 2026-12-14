@@ -12,6 +12,8 @@ type zone struct {
 	mx    []MXRecord
 	mxSet bool
 	hosts []string
+	// txt: nil -> not found (NODATA); records otherwise.
+	txt []string
 	// err, when set, is returned as a *net.DNSError for every query.
 	err string
 }
@@ -21,6 +23,7 @@ type fakeResolver struct {
 	zones map[string]zone
 
 	mu       sync.Mutex
+	txtCalls []string
 	calls    []string
 	inFlight int
 	peak     int
@@ -107,6 +110,24 @@ func (f *fakeResolver) LookupHost(ctx context.Context, domain string) ([]string,
 		return nil, dnsFailure(entry.err)
 	}
 	return entry.hosts, nil
+}
+
+// LookupTXT is logged apart from calls so MX/A count assertions stay exact.
+func (f *fakeResolver) LookupTXT(_ context.Context, domain string) ([]string, error) {
+	f.mu.Lock()
+	f.txtCalls = append(f.txtCalls, domain)
+	f.mu.Unlock()
+	entry, ok := f.zones[domain]
+	if !ok {
+		return nil, notFound()
+	}
+	if entry.err != "" {
+		return nil, dnsFailure(entry.err)
+	}
+	if entry.txt == nil {
+		return nil, notFound()
+	}
+	return entry.txt, nil
 }
 
 // deadResolver fails every query, like a sandboxed network.

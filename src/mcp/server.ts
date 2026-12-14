@@ -6,16 +6,24 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { verifyCsv } from '../csv.js';
+import { parseCsv, verifyCsv } from '../csv.js';
 import { packageVersion } from '../version.js';
 import { countStatuses, verifyEmail, verifyEmails } from '../verify.js';
-import type { VerifyManyOptions, VerifyResult } from '../types.js';
+import type { VerifyManyOptions, VerifyOptions, VerifyResult } from '../types.js';
 
 export const MAX_BATCH = 100;
 
 const ACCURACY_NOTE =
   'Passing every check does not prove the mailbox exists: only SMTP can test that, ' +
   'and it is unreliable for Gmail, Outlook and catch-all domains.';
+
+const DOMAIN_AGE_PARAM = z
+  .boolean()
+  .optional()
+  .describe(
+    'Look up the registration date over RDAP (sends the domain to rdap.org) and mark ' +
+      'domains under 30 days old as risky (new_domain). Default false.',
+  );
 
 const TOOL_ANNOTATIONS = {
   readOnlyHint: true,
@@ -51,8 +59,8 @@ export function createVerimailServer(): McpServer {
     {
       title: 'Verify one email address',
       description:
-        'Check one address: syntax, MX/A records, null MX, disposable domain, role account ' +
-        'and likely typos. Returns status (invalid | risky | unknown | likely_valid), every ' +
+        'Check one address: syntax, MX/A records, null MX, SPF/DMARC, disposable domain, ' +
+        'role account, likely typos and (optionally) domain age. Returns status (invalid | risky | unknown | likely_valid), every ' +
         `reason, and a suggested correction when a typo is suspected. ${ACCURACY_NOTE}`,
       inputSchema: {
         email: z.string().describe('The address to check, e.g. abu@example.com'),
@@ -60,11 +68,14 @@ export function createVerimailServer(): McpServer {
           .boolean()
           .optional()
           .describe('Set false for an offline check (syntax, disposable, role, typo). Default true.'),
+        checkDomainAge: DOMAIN_AGE_PARAM,
       },
       annotations: TOOL_ANNOTATIONS,
     },
-    async ({ email, checkDns }) => {
-      const options = checkDns === undefined ? {} : { checkDns };
+    async ({ email, checkDns, checkDomainAge }) => {
+      const options: VerifyOptions = {};
+      if (checkDns !== undefined) options.checkDns = checkDns;
+      if (checkDomainAge !== undefined) options.checkDomainAge = checkDomainAge;
       return text(await verifyEmail(email, options));
     },
   );
@@ -89,14 +100,21 @@ export function createVerimailServer(): McpServer {
           .optional()
           .describe('CSV text. The email column is detected automatically (max 100 data rows).'),
         checkDns: z.boolean().optional().describe('Default true.'),
+        checkDomainAge: DOMAIN_AGE_PARAM,
       },
       annotations: TOOL_ANNOTATIONS,
     },
-    async ({ emails, csv, checkDns }) => {
+    async ({ emails, csv, checkDns, checkDomainAge }) => {
       const options: VerifyManyOptions = {};
       if (checkDns !== undefined) options.checkDns = checkDns;
+      if (checkDomainAge !== undefined) options.checkDomainAge = checkDomainAge;
 
       if (csv !== undefined && csv.trim().length > 0) {
+        // Count rows before verifying, so an oversized file costs no lookups.
+        const dataRows = Math.max(0, parseCsv(csv).length - 1);
+        if (dataRows > MAX_BATCH) {
+          return failure(`CSV has ${dataRows} rows; the limit is ${MAX_BATCH}. Split the file.`);
+        }
         const parsed = await verifyCsv(csv, options);
         if (!parsed.ok) {
           return failure(
@@ -104,9 +122,6 @@ export function createVerimailServer(): McpServer {
               ? 'The CSV is empty.'
               : 'No email column found in the CSV header or values.',
           );
-        }
-        if (parsed.rows > MAX_BATCH) {
-          return failure(`CSV has ${parsed.rows} rows; the limit is ${MAX_BATCH}. Split the file.`);
         }
         return text({
           summary: { total: parsed.results.length, ...parsed.summary },

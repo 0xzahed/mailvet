@@ -35,6 +35,7 @@ PORT=8080 ./bin/verimail-api
 | `TRUST_PROXY` | `false` | believe `X-Real-IP` (set only behind the Next proxy) |
 | `VERIFY_DEADLINE_MS` | `60000` | whole-batch ceiling; late lookups read `unknown` |
 | `HEALTH_PROBE_DOMAIN` | `gmail.com` | name resolved before a batch |
+| `CHECK_DOMAIN_AGE` | `false` | default for `checkDomainAge` (RDAP, sends the domain to rdap.org) |
 | `ALLOWED_ORIGIN` | *(empty)* | set only if a browser calls the API directly |
 
 ## Endpoints
@@ -52,7 +53,7 @@ PORT=8080 ./bin/verimail-api
 ```bash
 curl -s localhost:8080/api/verify \
   -H 'content-type: application/json' \
-  -d '{"emails":["abu@gmail.com","info@acme.io"],"checkDns":true}'
+  -d '{"emails":["abu@gmail.com","info@acme.io"],"checkDns":true,"checkDomainAge":false}'
 ```
 
 ```json
@@ -64,7 +65,8 @@ curl -s localhost:8080/api/verify \
 ```
 
 `POST /api/verify/csv` — either `content-type: text/csv` with the raw file, or
-JSON `{"csv": "...", "checkDns": true, "column": "email"}`. Returns the same
+JSON `{"csv": "...", "checkDns": true, "checkDomainAge": false, "column": "email"}`
+(unknown fields are rejected). Returns the same
 file with `verimail_status`, `verimail_reasons`, `verimail_normalized`,
 `verimail_suggestion` appended.
 
@@ -83,7 +85,11 @@ file with `verimail_status`, `verimail_reasons`, `verimail_normalized`,
 - **Typo suggestions only when useful.** A domain that can receive mail is
   never second-guessed; a suggestion is made only for null MX / no mail server,
   and never when DNS failed.
-- **Privacy.** Only the domain reaches DNS. Addresses are never logged, never
+- **SPF / DMARC.** For a domain that can receive mail, two TXT lookups report
+  `checks.spf` / `checks.dmarc`. Information only: they never change a status.
+- **Domain age (opt-in).** RDAP registration date; under 30 days adds
+  `new_domain` (`risky`). Free-mail domains are skipped; failures change nothing.
+- **Privacy.** Only the domain reaches DNS (and RDAP, when on). Addresses are never logged, never
   stored; the log line has method, path, status, bytes and duration only.
 - **Rate limit.** Token bucket keyed on `X-Real-IP` when `TRUST_PROXY=true`
   (the Next.js route handlers set it), otherwise on the peer address. The Go

@@ -22,6 +22,7 @@ const (
 	ReasonDisposable    Reason = "disposable"
 	ReasonRoleAccount   Reason = "role_account"
 	ReasonPossibleTypo  Reason = "possible_typo"
+	ReasonNewDomain     Reason = "new_domain"
 )
 
 // SyntaxError codes, mirroring the TypeScript library.
@@ -68,6 +69,13 @@ type Checks struct {
 	Role         bool         `json:"role"`
 	FreeProvider bool         `json:"freeProvider"`
 	Provider     string       `json:"provider,omitempty"`
+	// SPF and DMARC are nil when DNS was skipped or the TXT lookup failed.
+	SPF   *bool `json:"spf,omitempty"`
+	DMARC *bool `json:"dmarc,omitempty"`
+	// Registered (RFC 3339) and DomainAgeDays come from RDAP when
+	// CheckDomainAge is on and the registry answered.
+	Registered    string `json:"registered,omitempty"`
+	DomainAgeDays *int   `json:"domainAgeDays,omitempty"`
 }
 
 // Result is one verified address.
